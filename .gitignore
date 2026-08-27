@@ -1,0 +1,63 @@
+# Python
+__pycache__/
+*.py[cod]
+backend/.venv/
+*.egg-info/
+
+# Node
+node_modules/
+
+# Next.js
+.next/
+out/
+
+# Go
+sniffer/sniffer
+
+# Env / local
+.env
+.env.local
+*.sock
+
+# ML artifacts (regenerated)
+backend/ml/model.onnx
+
+# OS
+.DS_Store
+
+# IDEs
+.idea/
+.vscode/
+
+# Build and Logs
+build/
+dist/
+*.log
+*.sqlite3
+
+# Testing & Coverage
+coverage/
+.pytest_cache/
+htmlcov/
+.coverage
+testdata/
+
+# AI and Planning Files
+plan.md
+plan_*.md
+implementation_plan.md
+task.md
+walkthrough.md
+ai_tests/
+ai_*.md
+*ai_test*
+
+# Local Tools
+.omo/
+
+# OS & Temp Files
+Thumbs.db
+*.tmp
+*.bak
+*.swp
+*~
