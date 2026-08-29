@@ -228,14 +228,14 @@ impl CaptureProcessor {
         ts: f64,
     ) -> PacketOutcome {
         match proto {
-            17 => self.process_ike(src, dst, ip_version, payload, ts),
+            17 => self.process_udp(src, dst, ip_version, payload, ts),
             50 => self.process_esp(src, dst, ip_version, payload, ts, false),
             51 => self.process_esp(src, dst, ip_version, payload, ts, true),
             _ => PacketOutcome::None,
         }
     }
 
-    fn process_ike(
+    fn process_udp(
         &self,
         src: String,
         dst: String,
@@ -248,7 +248,20 @@ impl CaptureProcessor {
         }
         let src_port = u16::from_be_bytes([udp_segment[0], udp_segment[1]]);
         let dst_port = u16::from_be_bytes([udp_segment[2], udp_segment[3]]);
-        let body = &udp_segment[8..];
+        let mut body = &udp_segment[8..];
+
+        // NAT-T encapsulation (RFC 3948)
+        if src_port == 4500 || dst_port == 4500 {
+            if body.len() >= 4 {
+                if body[0..4] == [0, 0, 0, 0] {
+                    // Non-ESP marker -> IKE packet
+                    body = &body[4..];
+                } else {
+                    // UDP-encapsulated ESP packet
+                    return self.process_esp(src, dst, ip_version, body, ts, false);
+                }
+            }
+        }
 
         let Ok((_, header)) = parse_ike_header(body) else {
             return PacketOutcome::None;
@@ -510,14 +523,46 @@ fn ipv6(packet: &[u8]) -> Option<IpFrame> {
     if packet.len() < 40 {
         return None;
     }
-    let proto = packet[6];
+    let mut next_header = packet[6];
     let src = format_ipv6(&packet[8..24]);
     let dst = format_ipv6(&packet[24..40]);
+    let mut offset = 40;
+
+    // Walk through IPv6 extension headers (RFC 8200)
+    while offset < packet.len() {
+        match next_header {
+            // Hop-by-Hop (0), Routing (43), Destination Options (60), Mobility (135), HIP (139), Shim6 (140)
+            0 | 43 | 60 | 135 | 139 | 140 => {
+                if offset + 2 > packet.len() {
+                    return None;
+                }
+                let ext_len = packet[offset + 1] as usize;
+                let header_len = (ext_len + 1) * 8;
+                if offset + header_len > packet.len() {
+                    return None;
+                }
+                next_header = packet[offset];
+                offset += header_len;
+            }
+            // Fragment header (44)
+            44 => {
+                if offset + 8 > packet.len() {
+                    return None;
+                }
+                next_header = packet[offset];
+                offset += 8;
+            }
+            // 51 (AH) is technically an extension header, but we want our dispatch to handle it.
+            // Any other protocol (17 UDP, 50 ESP, etc.) ends the extension header chain.
+            _ => break,
+        }
+    }
+
     Some(IpFrame::V6 {
         src,
         dst,
-        proto,
-        payload: packet[40..].to_vec(),
+        proto: next_header,
+        payload: packet[offset..].to_vec(),
     })
 }
 
@@ -750,5 +795,88 @@ mod tests {
         };
         assert_eq!(min_proposal_score(&[good.clone()]), 0.0);
         assert_eq!(min_proposal_score(&[good, weak]), 1.0);
+    }
+
+    #[test]
+    fn ipv6_extension_headers() {
+        // Frame with IPv6 Hop-By-Hop (0) and Fragment (44) before UDP (17)
+        let mut frame = vec![0u8; 14 + 40 + 8 + 8 + 8 + 28];
+        frame[12] = 0x86; frame[13] = 0xDD; // IPv6 ethertype
+        frame[14] = 0x60; // IPv6 version 6
+        frame[14 + 6] = 0; // Next header = Hop-By-Hop
+        
+        let hbh_off = 14 + 40;
+        frame[hbh_off] = 44; // Next = Fragment
+        frame[hbh_off + 1] = 0; // len = 0 (8 bytes total)
+        
+        let frag_off = hbh_off + 8;
+        frame[frag_off] = 17; // Next = UDP
+        
+        let udp_off = frag_off + 8;
+        frame[udp_off] = 0x01; frame[udp_off + 1] = 0xF4; // src 500
+        frame[udp_off + 2] = 0x01; frame[udp_off + 3] = 0xF4; // dst 500
+        
+        // IKE header
+        let ike_off = udp_off + 8;
+        frame[ike_off + 16] = 0x01; // SA
+        frame[ike_off + 17] = 0x20; // IKEv2
+        frame[ike_off + 18] = 34; // IKE_SA_INIT
+        frame[ike_off + 24..ike_off + 28].copy_from_slice(&[0, 0, 0, 28]); // len
+
+        let proc = CaptureProcessor::new(false);
+        proc.process_frame(&frame, 0.0);
+        assert_eq!(proc.sessions.len(), 1);
+    }
+
+    #[test]
+    fn natt_ike() {
+        // UDP 4500 with Non-ESP Marker (4 bytes of 0)
+        let mut frame = vec![0u8; 14 + 20 + 8 + 4 + 28];
+        frame[12] = 0x08; frame[13] = 0x00;
+        frame[14] = 0x45; frame[14 + 9] = 17;
+        
+        let udp_off = 14 + 20;
+        frame[udp_off] = 0x11; frame[udp_off + 1] = 0x94; // src 4500
+        frame[udp_off + 2] = 0x11; frame[udp_off + 3] = 0x94; // dst 4500
+        
+        let marker_off = udp_off + 8;
+        frame[marker_off..marker_off + 4].copy_from_slice(&[0, 0, 0, 0]);
+        
+        let ike_off = marker_off + 4;
+        frame[ike_off + 16] = 0x01; 
+        frame[ike_off + 17] = 0x20; 
+        frame[ike_off + 18] = 34; 
+        frame[ike_off + 24..ike_off + 28].copy_from_slice(&[0, 0, 0, 28]);
+
+        let proc = CaptureProcessor::new(false);
+        proc.process_frame(&frame, 0.0);
+        assert_eq!(proc.sessions.len(), 1);
+        let (sessions, _) = proc.flush();
+        assert_eq!(sessions[0].nat_traversal, true);
+    }
+
+    #[test]
+    fn natt_esp() {
+        // UDP 4500 with non-zero SPI (ESP packet)
+        let mut frame = vec![0u8; 14 + 20 + 8 + 12];
+        frame[12] = 0x08; frame[13] = 0x00;
+        frame[14] = 0x45; frame[14 + 9] = 17;
+        
+        let udp_off = 14 + 20;
+        frame[udp_off] = 0x11; frame[udp_off + 1] = 0x94; // 4500
+        frame[udp_off + 2] = 0x11; frame[udp_off + 3] = 0x94; // 4500
+        
+        let esp_off = udp_off + 8;
+        frame[esp_off..esp_off + 4].copy_from_slice(&[0x12, 0x34, 0x56, 0x78]); // SPI
+        frame[esp_off + 4..esp_off + 8].copy_from_slice(&[0, 0, 0, 1]); // Seq
+
+        let proc = CaptureProcessor::new(false);
+        proc.process_frame(&frame, 0.0);
+        
+        // Wait, flows don't appear in proc.flows immediately as an event unless timeout or 50 packets.
+        // We can just check that flush() returns a flow with the correct SPI.
+        let (_, flows) = proc.flush();
+        assert_eq!(flows.len(), 1);
+        assert_eq!(flows[0].state.spi, 0x12345678);
     }
 }
