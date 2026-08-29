@@ -12,13 +12,18 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import Response, HTMLResponse
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 import ws
+import report
 from aggregator import aggregate
 from db import sessions as db
 from ml import infer
 from rules import engine as rules_engine
+from rules import threat_matrix
+from rules import metadata_exposure
 
 try:
     import vpn_parser
@@ -50,6 +55,14 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="VPN Analyser Backend", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 # ---------------------------------------------------------------------------
@@ -248,3 +261,64 @@ async def stats() -> dict[str, Any]:
 @app.get("/health")
 async def health() -> dict[str, Any]:
     return {"status": "ok"}
+
+
+@app.get("/threat-matrix")
+async def get_threat_matrix() -> dict[str, Any]:
+    # Fetch all rule hits across the database to build a global threat matrix
+    # In a real scenario, this could be filtered by time, but for the demo we fetch a set limit
+    sessions = await db.list_sessions(limit=500)
+    all_hits = []
+    for s in sessions:
+        all_hits.extend(s.get("rule_hits", []))
+    matrix = threat_matrix.build_matrix(all_hits)
+    return {"matrix": matrix}
+
+
+@app.get("/metadata-exposure")
+async def get_metadata_exposure() -> dict[str, Any]:
+    # Evaluate metadata exposure on the most recent sessions
+    sessions = await db.list_sessions(limit=100)
+    exposures = []
+    for s in sessions:
+        exp = metadata_exposure.analyze_exposure(s)
+        if exp["total_leaks"] > 0:
+            exposures.append({"session_id": s["session_id"], "exposure": exp})
+    return {"exposures": exposures}
+
+
+@app.get("/report/{session_id}/pdf")
+async def get_executive_report_pdf(session_id: str):
+    row = await db.get_session(session_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    pdf_bytes = report.generate_executive_pdf(row)
+    return Response(content=pdf_bytes, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=executive_{session_id}.pdf"})
+
+
+@app.get("/report/{session_id}/technical/pdf")
+async def get_technical_report_pdf(session_id: str):
+    row = await db.get_session(session_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    pdf_bytes = report.generate_technical_pdf(row)
+    return Response(content=pdf_bytes, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=technical_{session_id}.pdf"})
+
+
+@app.get("/report/{session_id}/html")
+async def get_report_html(session_id: str):
+    row = await db.get_session(session_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    html_content = report.generate_html_report(row)
+    return HTMLResponse(content=html_content)
+
+
+@app.get("/report/batch/pdf")
+async def get_batch_report_pdf():
+    # Simple placeholder: generates a technical report for the most recent session
+    sessions = await db.list_sessions(limit=1)
+    if not sessions:
+        raise HTTPException(status_code=404, detail="no sessions found for batch report")
+    pdf_bytes = report.generate_technical_pdf(sessions[0])
+    return Response(content=pdf_bytes, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=batch_report.pdf"})

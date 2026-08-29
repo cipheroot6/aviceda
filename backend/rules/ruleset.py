@@ -162,6 +162,44 @@ def r20_ike_sa_lifetime_missing(session: dict[str, Any]) -> dict[str, Any] | Non
     return None
 
 
+def r14_child_sa_lifetime(session: dict[str, Any]) -> dict[str, Any] | None:
+    lifetime = session.get("child_sa_lifetime_seconds")
+    if lifetime is not None and lifetime > 3600:
+        return _hit("R14", "MEDIUM", "Child SA lifetime > 3600s", f"child_sa_lifetime_seconds={lifetime}", "NIST SP 800-77 rev1 §4.4", "Reduce Child SA lifetime")
+    return None
+
+
+def r15_esp_anti_replay_disabled(session: dict[str, Any]) -> dict[str, Any] | None:
+    if session.get("esp_anti_replay_disabled"):
+        return _hit("R15", "HIGH", "ESP anti-replay disabled (seq delta=0 for >3 consecutive packets)", "esp_anti_replay_disabled=True", "RFC 4303 §3.3", "Enable ESP anti-replay protection")
+    return None
+
+
+def r16_transport_mode_gateway(session: dict[str, Any]) -> dict[str, Any] | None:
+    if session.get("vpn_mode") == "TRANSPORT" and session.get("is_gateway_to_gateway"):
+        return _hit("R16", "MEDIUM", "Transport mode on gateway-to-gateway", "vpn_mode=TRANSPORT", "RFC 4301 §4.1", "Use Tunnel mode for gateway-to-gateway IPsec")
+    return None
+
+
+def r19_id_payload_leaks(session: dict[str, Any]) -> dict[str, Any] | None:
+    id_payload = str(session.get("id_payload", ""))
+    if "@" in id_payload or "://" in id_payload or ".local" in id_payload:
+        return _hit("R19", "MEDIUM", "ID payload leaks sensitive FQDN or email address", "id_payload_leak=True", "Metadata exposure", "Use generic or opaque identifiers")
+    return None
+
+
+def r21_ipv6_selectors(session: dict[str, Any]) -> dict[str, Any] | None:
+    if session.get("ip_version") == 6 and not session.get("rfc4301_compliant_selectors", True):
+        return _hit("R21", "MEDIUM", "IPv6 IPsec without RFC 4301-compliant selectors", "rfc4301_compliant_selectors=False", "RFC 4301 §4.4", "Configure RFC 4301-compliant traffic selectors")
+    return None
+
+
+def r22_ikev2_fragmentation(session: dict[str, Any]) -> dict[str, Any] | None:
+    if session.get("ike_version") == 2 and session.get("fragmentation_negotiated") is False:
+        return _hit("R22", "LOW", "IKEv2 fragmentation not negotiated", "fragmentation_negotiated=False", "RFC 7383", "Enable IKEv2 fragmentation")
+    return None
+
+
 RULES: list[RuleFn] = [
     r01_ikev1_in_use,
     r02_des_3des,
@@ -176,7 +214,13 @@ RULES: list[RuleFn] = [
     r11_weak_proposal_present,
     r12_retransmit_flood,
     r13_ike_sa_lifetime,
+    r14_child_sa_lifetime,
+    r15_esp_anti_replay_disabled,
+    r16_transport_mode_gateway,
     r17_ikev1_main_mode_psk,
     r18_vendor_id_fingerprint,
+    r19_id_payload_leaks,
     r20_ike_sa_lifetime_missing,
+    r21_ipv6_selectors,
+    r22_ikev2_fragmentation,
 ]

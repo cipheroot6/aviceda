@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover - onnxruntime is a declared dep
 MODEL_DIR = Path(__file__).resolve().parent
 MODEL_A_PATH = MODEL_DIR / "model_a.onnx"
 MODEL_B_PATH = MODEL_DIR / "model_b.onnx"
+MODEL_C_PATH = MODEL_DIR / "model_c.onnx"
 
 # Model B traffic classes (plan_rust.md §4.4).
 TRAFFIC_CLASSES = ("VoIP", "VideoStream", "WebBrowsing", "Email", "ICMP", "Chat")
@@ -165,4 +166,49 @@ def _features_b(flow: dict[str, Any]) -> np.ndarray:
     features[13] = 0.0  # periodicity_score (placeholder)
     features[14] = 0.0  # size_entropy (placeholder)
     features[15] = 0.0  # bidir_ratio (placeholder)
+    return features
+
+
+def infer_c(flow: dict[str, Any]) -> dict[str, Any]:
+    """Run Model C (Cipher Suite Inferrer) on a flow dict.
+    
+    Returns ``{likely_cipher_mode, likely_key_length_class, confidence}``.
+    Falls back to a placeholder when ``model_c.onnx`` is not present.
+    """
+    sess = _load_session(MODEL_C_PATH)
+    if sess is None:
+        # Placeholder fallback logic for Model C
+        return {
+            "likely_cipher_mode": "AES-GCM",
+            "likely_key_length_class": "256-bit",
+            "confidence": 0.5,
+        }
+
+    features = _features_c(flow)
+    input_name = sess.get_inputs()[0].name
+    output = sess.run(None, {input_name: features.reshape(1, -1).astype(np.float32)})[0]
+    probs = np.asarray(output).reshape(-1)
+    label_idx = int(np.argmax(probs))
+    modes = ("AES-GCM", "AES-CBC", "ChaCha20-Poly1305", "3DES-CBC")
+    return {
+        "likely_cipher_mode": modes[label_idx] if label_idx < len(modes) else "AES-GCM",
+        "likely_key_length_class": "256-bit",  # Model C could output a tuple, simplifying here
+        "confidence": float(probs[label_idx]),
+    }
+
+
+def _features_c(flow: dict[str, Any]) -> np.ndarray:
+    """Build a 10-dim feature vector from a flow dict (plan_rust.md §4.5)."""
+    # Uses a subset of the ESP flow features (e.g. packet sizes, inter-arrival times)
+    # similar to Model B but specifically tailored for cipher block size inference.
+    features = np.zeros(10, dtype=np.float32)
+    sizes = flow.get("pkt_sizes", []) or []
+    if sizes:
+        arr = np.asarray(sizes, dtype=np.float32)
+        features[0] = float(arr.mean()) / 1500.0
+        features[1] = float(arr.std()) / 1500.0
+        # Placeholder heuristics for block size alignment (16-byte blocks)
+        features[2] = float(sum(1 for s in sizes if s % 16 == 0)) / len(sizes)
+        features[3] = float(arr.min()) / 1500.0
+        features[4] = float(arr.max()) / 1500.0
     return features
