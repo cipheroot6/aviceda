@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 backend/.venv/
+.venv/
 *.egg-info/
 
 # Node
@@ -11,8 +12,8 @@ node_modules/
 .next/
 out/
 
-# Go
-sniffer/sniffer
+# Rust
+vpn_parser/target/
 
 # Env / local
 .env
@@ -51,6 +52,8 @@ walkthrough.md
 ai_tests/
 ai_*.md
 *ai_test*
+*.md 
+!README.md 
 
 # Local Tools
 .omo/

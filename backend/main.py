@@ -1,15 +1,250 @@
 """VPN Analyser — FastAPI backend entry point.
 
-Add routes in Phase 4 (plan.md §7): /ingest, /upload, /ws/stream,
-/sessions, /sessions/{id}, /stats, /health.
-
-Stub only — environment scaffolding.
+Consumes the Rust ``vpn_parser`` PyO3 extension directly (no Unix sockets).
+Routes (plan_rust.md §4.9): /upload, /capture/start, /capture/stop,
+/ws/stream, /sessions, /sessions/{id}, /flows, /flows/{id}, /stats, /health.
 """
-from fastapi import FastAPI
 
-app = FastAPI(title="VPN Analyser Backend")
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel
+
+import ws
+from aggregator import aggregate
+from db import sessions as db
+from ml import infer
+from rules import engine as rules_engine
+
+try:
+    import vpn_parser
+except ImportError:  # pragma: no cover - crate built in parallel by another agent
+    vpn_parser = None  # type: ignore[assignment]
+
+# Capture pipeline: Rust thread callbacks only enqueue into this queue; a worker
+# task on the event loop drains it and runs the processing pipeline.
+_capture_queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+_capture_task: asyncio.Task[None] | None = None
+_capture_active = False
+
+
+class CaptureStartRequest(BaseModel):
+    interface: str
+    on_session: str | None = None  # optional callback route (reserved)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    global _capture_task
+    await db.init_db()
+    _capture_task = asyncio.create_task(_capture_worker())
+    try:
+        yield
+    finally:
+        if _capture_task is not None:
+            _capture_task.cancel()
+
+
+app = FastAPI(title="VPN Analyser Backend", lifespan=lifespan)
+
+
+# ---------------------------------------------------------------------------
+# Processing pipeline
+# ---------------------------------------------------------------------------
+async def process_session(session_obj: Any) -> dict[str, Any]:
+    """Run rules -> aggregator -> store -> broadcast for one IKE session."""
+    session = session_obj.to_dict() if hasattr(session_obj, "to_dict") else dict(session_obj)
+
+    rule_result = await asyncio.to_thread(rules_engine.evaluate, session)
+    session["rule_hits"] = rule_result["rule_hits"]
+    session["rule_score"] = rule_result["rule_score"]
+    session["max_severity"] = rule_result["max_severity"]
+
+    model_a = await asyncio.to_thread(infer.infer_a, session)
+    session["ike_anomaly"] = model_a["anomaly_score"]
+    model_a_conf = model_a["confidence"]
+
+    # Model B runs on flows; use a neutral placeholder confidence at session level.
+    model_b_conf = 0.5
+
+    risk = aggregate(
+        rule_score=session["rule_score"],
+        ike_anomaly=session["ike_anomaly"],
+        traffic_type=session.get("traffic_type"),
+        model_a_confidence=model_a_conf,
+        model_b_confidence=model_b_conf,
+    )
+    session["risk_score"] = risk.risk_score
+    session["verdict"] = risk.verdict
+    session["ai_confidence"] = risk.ai_confidence
+    session["esp_penalty"] = risk.esp_penalty
+    session["rule_hit_count"] = len(rule_result["rule_hits"])
+    session["top_alert"] = (
+        rule_result["rule_hits"][0]["description"] if rule_result["rule_hits"] else None
+    )
+
+    await db.insert_session(session)
+    await db.insert_rule_hits(session["session_id"], rule_result["rule_hits"])
+    await db.insert_ml_result(
+        session_id=session["session_id"],
+        flow_id=None,
+        model="A",
+        score=model_a["anomaly_score"],
+        confidence=model_a_conf,
+        label=model_a["label"],
+    )
+    await ws.broadcast_session_update(session)
+    return session
+
+
+async def process_flow(flow_obj: Any) -> dict[str, Any]:
+    """Run Model B -> store -> broadcast for one ESP flow."""
+    flow = flow_obj.to_dict() if hasattr(flow_obj, "to_dict") else dict(flow_obj)
+
+    model_b = await asyncio.to_thread(infer.infer_b, flow)
+    flow["traffic_type"] = model_b["traffic_type"]
+    flow["confidence"] = model_b["confidence"]
+    flow["distribution"] = model_b["distribution"]
+
+    await db.insert_flow(flow)
+    await db.insert_ml_result(
+        session_id=None,
+        flow_id=flow["flow_id"],
+        model="B",
+        score=None,
+        confidence=model_b["confidence"],
+        label=model_b["traffic_type"],
+        detail=model_b["distribution"],
+    )
+    await ws.broadcast_flow_update(flow)
+    return flow
+
+
+async def _capture_worker() -> None:
+    """Drain the capture queue and run the processing pipeline."""
+    while True:
+        kind, payload = await _capture_queue.get()
+        try:
+            if kind == "session":
+                await process_session(payload)
+            elif kind == "flow":
+                await process_flow(payload)
+        except Exception:
+            # Ingestion must never crash the worker; log and continue.
+            pass
+        finally:
+            _capture_queue.task_done()
+
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+@app.post("/upload")
+async def upload_pcap(file: UploadFile = File(...)) -> dict[str, Any]:
+    """Upload a .pcap, parse it via vpn_parser, and process all sessions/flows."""
+    if vpn_parser is None:
+        raise HTTPException(status_code=503, detail="vpn_parser extension not available")
+
+    path = f"/tmp/{file.filename}"
+    contents = await file.read()
+    with open(path, "wb") as f:
+        f.write(contents)
+
+    # parse_pcap is synchronous Rust — MUST run in a thread to avoid blocking
+    # the event loop.
+    sessions, flows = await asyncio.to_thread(vpn_parser.parse_pcap, path)
+
+    processed_sessions = [await process_session(s) for s in sessions]
+    processed_flows = [await process_flow(f) for f in flows]
+    return {"sessions": len(processed_sessions), "flows": len(processed_flows)}
+
+
+@app.post("/capture/start")
+async def capture_start(req: CaptureStartRequest) -> dict[str, Any]:
+    """Start live capture on an interface; callbacks enqueue into the pipeline."""
+    global _capture_active
+    if vpn_parser is None:
+        raise HTTPException(status_code=503, detail="vpn_parser extension not available")
+    if _capture_active:
+        raise HTTPException(status_code=409, detail="capture already running")
+
+    loop = asyncio.get_running_loop()
+
+    def on_session(session_obj: Any) -> None:
+        loop.call_soon_threadsafe(_capture_queue.put_nowait, ("session", session_obj))
+
+    def on_flow(flow_obj: Any) -> None:
+        loop.call_soon_threadsafe(_capture_queue.put_nowait, ("flow", flow_obj))
+
+    await asyncio.to_thread(
+        vpn_parser.start_live_capture,
+        interface=req.interface,
+        on_session=on_session,
+        on_flow=on_flow,
+    )
+    _capture_active = True
+    return {"status": "started", "interface": req.interface}
+
+
+@app.post("/capture/stop")
+async def capture_stop() -> dict[str, Any]:
+    """Stop the live capture."""
+    global _capture_active
+    if vpn_parser is None:
+        raise HTTPException(status_code=503, detail="vpn_parser extension not available")
+    await asyncio.to_thread(vpn_parser.stop_capture)
+    _capture_active = False
+    return {"status": "stopped"}
+
+
+@app.websocket("/ws/stream")
+async def ws_stream(websocket: WebSocket) -> None:
+    """Real-time event stream to the dashboard."""
+    await ws.connect(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        await ws.disconnect(websocket)
+
+
+@app.get("/sessions")
+async def list_sessions(limit: int = 100, offset: int = 0) -> dict[str, Any]:
+    rows = await db.list_sessions(limit=limit, offset=offset)
+    return {"items": rows, "count": len(rows)}
+
+
+@app.get("/sessions/{session_id}")
+async def get_session(session_id: str) -> dict[str, Any]:
+    row = await db.get_session(session_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    return row
+
+
+@app.get("/flows")
+async def list_flows(limit: int = 100, offset: int = 0) -> dict[str, Any]:
+    rows = await db.list_flows(limit=limit, offset=offset)
+    return {"items": rows, "count": len(rows)}
+
+
+@app.get("/flows/{flow_id}")
+async def get_flow(flow_id: str) -> dict[str, Any]:
+    row = await db.get_flow(flow_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="flow not found")
+    return row
+
+
+@app.get("/stats")
+async def stats() -> dict[str, Any]:
+    return await db.get_stats()
 
 
 @app.get("/health")
-async def health() -> dict:
+async def health() -> dict[str, Any]:
     return {"status": "ok"}

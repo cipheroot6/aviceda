@@ -1,0 +1,754 @@
+//! pcap crate integration: file (offline) and live capture with IPv4/IPv6
+//! dispatch to the IKE / ESP / AH parsers.
+//!
+//! The core packet-processing loop runs GIL-free (via `py.allow_threads` in
+//! lib.rs); this module only produces plain Rust data. The GIL is reacquired
+//! in lib.rs to build `IKESession` / `ESPFlow` pyclass objects.
+
+use std::collections::HashMap;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use dashmap::DashMap;
+use uuid::Uuid;
+
+use crate::parser::esp::{EmitReason, FlowAccumulator, FlowKey, FlowState};
+use crate::parser::ike::{
+    exchange_type_name, parse_ike_header, IKEHeader, ProposalInternal, EXCH_V1_AGGRESSIVE,
+};
+use crate::parser::ikev1::{extract_v1_auth_method, parse_v1_sa_body};
+use crate::parser::ikev2::walk_v2_payloads;
+use crate::parser::transforms::{lookup_status, TYPE_ENCR, TYPE_INTEG};
+
+/// A completed IKE session (plain Rust data, converted to pyclass in lib.rs).
+#[derive(Debug, Clone)]
+pub struct SessionEvent {
+    pub session_id: String,
+    pub timestamp: String,
+    pub src_ip: String,
+    pub dst_ip: String,
+    pub ip_version: u8,
+    pub ike_version: u8,
+    pub exchange_type: u8,
+    pub exchange_type_name: String,
+    pub initiator_spi: String,
+    pub responder_spi: String,
+    pub sa_lifetime_seconds: u32,
+    pub notify_payloads: Vec<String>,
+    pub vendor_ids: Vec<String>,
+    pub auth_method: String,
+    pub pfs_enabled: bool,
+    pub vpn_mode: String,
+    pub aggressive_mode: bool,
+    pub nat_traversal: bool,
+    pub retransmit_count: u32,
+    pub packet_deltas_ms: Vec<f64>,
+    pub proposals: Vec<ProposalInternal>,
+}
+
+/// A completed ESP/AH flow (plain Rust data, converted to pyclass in lib.rs).
+#[derive(Debug, Clone)]
+pub struct FlowEvent {
+    pub state: FlowState,
+    pub reason: EmitReason,
+}
+
+/// Key correlating IKE messages into a session.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct SessionKey {
+    src_ip: String,
+    dst_ip: String,
+    initiator_spi: String,
+    responder_spi: String,
+}
+
+/// Accumulated state for one IKE session.
+#[derive(Debug, Clone)]
+struct SessionState {
+    key: SessionKey,
+    session_id: String,
+    timestamp: String,
+    ip_version: u8,
+    ike_version: u8,
+    exchange_type: u8,
+    exchange_type_name: String,
+    initiator_spi: String,
+    responder_spi: String,
+    sa_lifetime_seconds: u32,
+    notify_payloads: Vec<String>,
+    vendor_ids: Vec<String>,
+    auth_method: String,
+    pfs_enabled: bool,
+    vpn_mode: String,
+    aggressive_mode: bool,
+    nat_traversal: bool,
+    retransmit_count: u32,
+    packet_deltas_ms: Vec<f64>,
+    proposals: Vec<ProposalInternal>,
+    last_ts: f64,
+    last_message_id: u32,
+    last_message_ts: f64,
+}
+
+impl SessionState {
+    fn new(key: SessionKey, header: &IKEHeader, ip_version: u8, ts: f64) -> Self {
+        SessionState {
+            session_id: Uuid::new_v4().to_string(),
+            timestamp: iso_now(),
+            key,
+            ip_version,
+            ike_version: header.ike_version(),
+            exchange_type: header.exchange_type,
+            exchange_type_name: exchange_type_name(header.ike_version(), header.exchange_type).to_string(),
+            initiator_spi: header.initiator_spi.clone(),
+            responder_spi: header.responder_spi.clone(),
+            sa_lifetime_seconds: 0,
+            notify_payloads: Vec::new(),
+            vendor_ids: Vec::new(),
+            auth_method: String::new(),
+            pfs_enabled: false,
+            vpn_mode: "TUNNEL".to_string(),
+            aggressive_mode: header.ike_version() == 1 && header.exchange_type == EXCH_V1_AGGRESSIVE,
+            nat_traversal: false,
+            retransmit_count: 0,
+            packet_deltas_ms: Vec::new(),
+            proposals: Vec::new(),
+            last_ts: ts,
+            last_message_id: header.message_id,
+            last_message_ts: ts,
+        }
+    }
+
+    fn to_event(&self) -> SessionEvent {
+        SessionEvent {
+            session_id: self.session_id.clone(),
+            timestamp: self.timestamp.clone(),
+            src_ip: self.key.src_ip.clone(),
+            dst_ip: self.key.dst_ip.clone(),
+            ip_version: self.ip_version,
+            ike_version: self.ike_version,
+            exchange_type: self.exchange_type,
+            exchange_type_name: self.exchange_type_name.clone(),
+            initiator_spi: self.initiator_spi.clone(),
+            responder_spi: self.responder_spi.clone(),
+            sa_lifetime_seconds: self.sa_lifetime_seconds,
+            notify_payloads: self.notify_payloads.clone(),
+            vendor_ids: self.vendor_ids.clone(),
+            auth_method: self.auth_method.clone(),
+            pfs_enabled: self.pfs_enabled,
+            vpn_mode: self.vpn_mode.clone(),
+            aggressive_mode: self.aggressive_mode,
+            nat_traversal: self.nat_traversal,
+            retransmit_count: self.retransmit_count,
+            packet_deltas_ms: self.packet_deltas_ms.clone(),
+            proposals: self.proposals.clone(),
+        }
+    }
+}
+
+/// Current wall-clock time as an ISO-8601 UTC string.
+fn iso_now() -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let secs = now.as_secs();
+    let millis = now.subsec_millis();
+    // Format as RFC3339-ish UTC.
+    let days = secs / 86400;
+    let rem = secs % 86400;
+    let (y, m, d) = civil_from_days(days as i64);
+    let (hh, mm, ss) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        y, m, d, hh, mm, ss, millis
+    )
+}
+
+/// Convert days since 1970-01-01 to (year, month, day).
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// Result of processing a single packet.
+enum PacketOutcome {
+    IKE(SessionEvent),
+    Flow(FlowEvent),
+    None,
+}
+
+/// Processes packets into sessions and flows. Holds both accumulators.
+pub struct CaptureProcessor {
+    sessions: DashMap<SessionKey, SessionState>,
+    flows: FlowAccumulator,
+    /// Whether we are in live mode (wall-clock timeouts) or file mode
+    /// (pcap timestamp gaps).
+    live: bool,
+}
+
+impl CaptureProcessor {
+    pub fn new(live: bool) -> Self {
+        CaptureProcessor {
+            sessions: DashMap::new(),
+            flows: FlowAccumulator::new(),
+            live,
+        }
+    }
+
+    /// Process one raw Ethernet frame with its timestamp (seconds).
+    /// Returns any completed session or flow.
+    pub fn process_frame(&self, frame: &[u8], ts: f64) -> PacketOutcome {
+        let Some(ip) = ethernet_ip(frame) else {
+            return PacketOutcome::None;
+        };
+        match ip {
+            IpFrame::V4 { src, dst, proto, payload } => {
+                self.dispatch(src, dst, 4, proto, &payload, ts)
+            }
+            IpFrame::V6 { src, dst, proto, payload } => {
+                self.dispatch(src, dst, 6, proto, &payload, ts)
+            }
+        }
+    }
+
+    fn dispatch(
+        &self,
+        src: String,
+        dst: String,
+        ip_version: u8,
+        proto: u8,
+        payload: &[u8],
+        ts: f64,
+    ) -> PacketOutcome {
+        match proto {
+            17 => self.process_ike(src, dst, ip_version, payload, ts),
+            50 => self.process_esp(src, dst, ip_version, payload, ts, false),
+            51 => self.process_esp(src, dst, ip_version, payload, ts, true),
+            _ => PacketOutcome::None,
+        }
+    }
+
+    fn process_ike(
+        &self,
+        src: String,
+        dst: String,
+        ip_version: u8,
+        udp_segment: &[u8],
+        ts: f64,
+    ) -> PacketOutcome {
+        if udp_segment.len() < 8 {
+            return PacketOutcome::None;
+        }
+        let src_port = u16::from_be_bytes([udp_segment[0], udp_segment[1]]);
+        let dst_port = u16::from_be_bytes([udp_segment[2], udp_segment[3]]);
+        let body = &udp_segment[8..];
+
+        let Ok((_, header)) = parse_ike_header(body) else {
+            return PacketOutcome::None;
+        };
+
+        let key = SessionKey {
+            src_ip: src.clone(),
+            dst_ip: dst.clone(),
+            initiator_spi: header.initiator_spi.clone(),
+            responder_spi: header.responder_spi.clone(),
+        };
+
+        let mut entry = self.sessions.entry(key).or_insert_with(|| {
+            SessionState::new(
+                SessionKey {
+                    src_ip: src.clone(),
+                    dst_ip: dst.clone(),
+                    initiator_spi: header.initiator_spi.clone(),
+                    responder_spi: header.responder_spi.clone(),
+                },
+                &header,
+                ip_version,
+                ts,
+            )
+        });
+
+        let state = entry.value_mut();
+
+        // Retransmit detection: duplicate message_id within 2s window.
+        if header.message_id == state.last_message_id && ts - state.last_message_ts <= 2.0 {
+            state.retransmit_count += 1;
+        }
+        state.last_message_id = header.message_id;
+        state.last_message_ts = ts;
+
+        // Track inter-packet deltas.
+        if !state.packet_deltas_ms.is_empty() || state.packet_deltas_ms.capacity() > 0 {
+            let delta = (ts - state.last_ts) * 1000.0;
+            state.packet_deltas_ms.push(delta);
+        }
+        state.last_ts = ts;
+
+        // NAT-T: port 4500 on either side.
+        if src_port == 4500 || dst_port == 4500 {
+            state.nat_traversal = true;
+        }
+
+        // Parse payload chain by version.
+        let body_after_header = &body[28..];
+        match header.ike_version() {
+            2 => {
+                if let Ok(res) = walk_v2_payloads(header.next_payload, body_after_header, header.length) {
+                    if !res.proposals.is_empty() {
+                        state.proposals = res.proposals;
+                    }
+                    if let Some(lifetime) = res.sa_lifetime_seconds {
+                        state.sa_lifetime_seconds = lifetime;
+                    }
+                    if !res.notify_payloads.is_empty() {
+                        state.notify_payloads = res.notify_payloads;
+                    }
+                    if !res.vendor_ids.is_empty() {
+                        state.vendor_ids = res.vendor_ids;
+                    }
+                    if res.has_nat_t_vendor {
+                        state.nat_traversal = true;
+                    }
+                    // PFS: CREATE_CHILD_SA with a DH transform in proposals.
+                    if header.exchange_type == 36 {
+                        state.pfs_enabled = state
+                            .proposals
+                            .iter()
+                            .any(|p| p.transforms.iter().any(|t| t.transform_type == "DH"));
+                    }
+                }
+            }
+            1 => {
+                // IKEv1 SA payload is the first payload (next_payload == 1).
+                if header.next_payload == 1 && body_after_header.len() >= 4 {
+                    let sa_len = u16::from_be_bytes([body_after_header[2], body_after_header[3]]) as usize;
+                    if sa_len >= 4 && sa_len <= body_after_header.len() {
+                        let sa_body = &body_after_header[4..sa_len];
+                        if let Ok((_, proposals)) = parse_v1_sa_body(sa_body) {
+                            if !proposals.is_empty() {
+                                state.proposals = proposals;
+                            }
+                        }
+                        if let Some(auth) = extract_v1_auth_method(sa_body) {
+                            state.auth_method = auth;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        PacketOutcome::None
+    }
+
+    fn process_esp(
+        &self,
+        src: String,
+        dst: String,
+        ip_version: u8,
+        payload: &[u8],
+        ts: f64,
+        is_ah: bool,
+    ) -> PacketOutcome {
+        let (spi, seq) = if is_ah {
+            let Ok((_, h)) = crate::parser::ah::parse_ah_header(payload) else {
+                return PacketOutcome::None;
+            };
+            (h.spi, h.seq)
+        } else {
+            let Ok((_, h)) = crate::parser::esp::parse_esp_header(payload) else {
+                return PacketOutcome::None;
+            };
+            (h.spi, h.seq)
+        };
+
+        let key = FlowKey {
+            spi,
+            src_ip: src.clone(),
+            dst_ip: dst.clone(),
+        };
+        let flow_id = Uuid::new_v4().to_string();
+        let is_outbound = true; // src is the flow's src by construction
+        let size = payload.len() as u32;
+
+        if let Some(emitted) = self.flows.record_packet(
+            key,
+            flow_id,
+            ip_version,
+            size,
+            ts,
+            seq,
+            is_outbound,
+            iso_now(),
+        ) {
+            return PacketOutcome::Flow(FlowEvent {
+                state: emitted.state,
+                reason: emitted.reason,
+            });
+        }
+
+        // Timeout check (live mode uses wall clock; file mode uses pcap ts).
+        let now = if self.live { wall_clock_secs() } else { ts };
+        let timed_out = self.flows.check_timeouts(now);
+        if let Some(e) = timed_out.into_iter().next() {
+            return PacketOutcome::Flow(FlowEvent {
+                state: e.state,
+                reason: e.reason,
+            });
+        }
+
+        PacketOutcome::None
+    }
+
+    /// Flush all open sessions and flows (EOF / stop). Returns all events.
+    pub fn flush(&self) -> (Vec<SessionEvent>, Vec<FlowEvent>) {
+        let mut sessions = Vec::new();
+        let keys: Vec<SessionKey> = self.sessions.iter().map(|e| e.key().clone()).collect();
+        for key in keys {
+            if let Some((_, state)) = self.sessions.remove(&key) {
+                sessions.push(state.to_event());
+            }
+        }
+        let flows = self
+            .flows
+            .flush_all()
+            .into_iter()
+            .map(|e| FlowEvent {
+                state: e.state,
+                reason: e.reason,
+            })
+            .collect();
+        (sessions, flows)
+    }
+}
+
+/// Wall-clock time in seconds since epoch.
+fn wall_clock_secs() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+/// An IP frame extracted from an Ethernet frame.
+enum IpFrame {
+    V4 {
+        src: String,
+        dst: String,
+        proto: u8,
+        payload: Vec<u8>,
+    },
+    V6 {
+        src: String,
+        dst: String,
+        proto: u8,
+        payload: Vec<u8>,
+    },
+}
+
+/// Extract the IP frame from an Ethernet frame (handles VLAN 0x8100).
+fn ethernet_ip(frame: &[u8]) -> Option<IpFrame> {
+    if frame.len() < 14 {
+        return None;
+    }
+    let ethertype = u16::from_be_bytes([frame[12], frame[13]]);
+    let mut offset = 14usize;
+    let mut ethertype = ethertype;
+    // Handle up to a couple of VLAN tags.
+    for _ in 0..2 {
+        if ethertype == 0x8100 {
+            if frame.len() < offset + 4 {
+                return None;
+            }
+            ethertype = u16::from_be_bytes([frame[offset + 2], frame[offset + 3]]);
+            offset += 4;
+        } else {
+            break;
+        }
+    }
+    let ip = &frame[offset..];
+    match ethertype {
+        0x0800 => ipv4(ip),
+        0x86DD => ipv6(ip),
+        _ => None,
+    }
+}
+
+fn ipv4(packet: &[u8]) -> Option<IpFrame> {
+    if packet.len() < 20 {
+        return None;
+    }
+    let ihl = ((packet[0] & 0x0F) as usize) * 4;
+    if ihl < 20 || packet.len() < ihl {
+        return None;
+    }
+    let proto = packet[9];
+    let src = format!(
+        "{}.{}.{}.{}",
+        packet[12], packet[13], packet[14], packet[15]
+    );
+    let dst = format!(
+        "{}.{}.{}.{}",
+        packet[16], packet[17], packet[18], packet[19]
+    );
+    Some(IpFrame::V4 {
+        src,
+        dst,
+        proto,
+        payload: packet[ihl..].to_vec(),
+    })
+}
+
+fn ipv6(packet: &[u8]) -> Option<IpFrame> {
+    if packet.len() < 40 {
+        return None;
+    }
+    let proto = packet[6];
+    let src = format_ipv6(&packet[8..24]);
+    let dst = format_ipv6(&packet[24..40]);
+    Some(IpFrame::V6 {
+        src,
+        dst,
+        proto,
+        payload: packet[40..].to_vec(),
+    })
+}
+
+fn format_ipv6(bytes: &[u8]) -> String {
+    let groups: Vec<String> = bytes
+        .chunks(2)
+        .map(|c| format!("{:x}", u16::from_be_bytes([c[0], c[1]])))
+        .collect();
+    groups.join(":")
+}
+
+/// Parse a `.pcap` file, returning all sessions and flows.
+pub fn parse_pcap_file(path: &str) -> Result<(Vec<SessionEvent>, Vec<FlowEvent>), String> {
+    let mut cap = pcap::Capture::from_file(path).map_err(|e| e.to_string())?;
+    let processor = CaptureProcessor::new(false);
+    let mut sessions = Vec::new();
+    let mut flows = Vec::new();
+
+    while let Ok(packet) = cap.next_packet() {
+        let ts = packet.header.ts.tv_sec as f64 + packet.header.ts.tv_usec as f64 / 1_000_000.0;
+        match processor.process_frame(packet.data, ts) {
+            PacketOutcome::IKE(s) => sessions.push(s),
+            PacketOutcome::Flow(f) => flows.push(f),
+            PacketOutcome::None => {}
+        }
+    }
+
+    let (s, f) = processor.flush();
+    sessions.extend(s);
+    flows.extend(f);
+    Ok((sessions, flows))
+}
+
+/// Live capture loop. Runs on a background thread; invokes the provided
+/// callbacks (Python callables) for each completed session/flow. Polls the
+/// stop flag so `stop_capture()` can terminate the loop.
+pub fn run_live_capture(
+    interface: &str,
+    on_session: pyo3::Py<pyo3::PyAny>,
+    on_flow: pyo3::Py<pyo3::PyAny>,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Result<(), String> {
+    let mut cap = pcap::Capture::from_device(interface)
+        .map_err(|e| e.to_string())?
+        .immediate_mode(true)
+        .open()
+        .map_err(|e| e.to_string())?;
+    cap.filter("udp port 500 or udp port 4500 or ip proto 50 or ip6 proto 50 or ip proto 51 or ip6 proto 51", true)
+        .map_err(|e| e.to_string())?;
+    let mut cap = cap.setnonblock().map_err(|e| e.to_string())?;
+
+    let processor = CaptureProcessor::new(true);
+    let mut sessions = Vec::new();
+    let mut flows = Vec::new();
+
+    loop {
+        if stop.load(std::sync::atomic::Ordering::SeqCst) {
+            break;
+        }
+        match cap.next_packet() {
+            Ok(packet) => {
+                let ts = packet.header.ts.tv_sec as f64 + packet.header.ts.tv_usec as f64 / 1_000_000.0;
+                match processor.process_frame(packet.data, ts) {
+                    PacketOutcome::IKE(s) => sessions.push(s),
+                    PacketOutcome::Flow(f) => flows.push(f),
+                    PacketOutcome::None => {}
+                }
+            }
+            Err(pcap::Error::TimeoutExpired) => {
+                // No packet available; loop and re-check the stop flag.
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                continue;
+            }
+            Err(_) => break,
+        }
+        if !sessions.is_empty() || !flows.is_empty() {
+            let s = std::mem::take(&mut sessions);
+            let f = std::mem::take(&mut flows);
+            emit_events(&on_session, &on_flow, s, f);
+        }
+    }
+
+    let (s, f) = processor.flush();
+    emit_events(&on_session, &on_flow, s, f);
+    Ok(())
+}
+
+/// Convert plain Rust events to pyclass objects and invoke the Python
+/// callbacks. Requires the GIL (called from lib.rs with GIL held).
+fn emit_events(
+    on_session: &pyo3::Py<pyo3::PyAny>,
+    on_flow: &pyo3::Py<pyo3::PyAny>,
+    sessions: Vec<SessionEvent>,
+    flows: Vec<FlowEvent>,
+) {
+    pyo3::Python::with_gil(|py| {
+        for s in sessions {
+            let obj = crate::models::session_to_py(py, &s);
+            if let Ok(obj) = obj {
+                let _ = on_session.call1(py, (obj,));
+            }
+        }
+        for f in flows {
+            let obj = crate::models::flow_to_py(py, &f);
+            if let Ok(obj) = obj {
+                let _ = on_flow.call1(py, (obj,));
+            }
+        }
+    });
+}
+
+/// Helper to build a `SessionEvent` from a `SessionState` (used by tests).
+#[allow(dead_code)]
+fn session_event_from_state(state: &SessionState) -> SessionEvent {
+    state.to_event()
+}
+
+/// Compute the weakest-proposal score (plan.md §6.1 feature 20) for a set of
+/// proposals. Exposed for the backend's `min_proposal_score` feature.
+pub fn min_proposal_score(proposals: &[ProposalInternal]) -> f64 {
+    let mut worst = 0.0f64;
+    for p in proposals {
+        for t in &p.transforms {
+            let status = match t.transform_type.as_str() {
+                "ENCR" => lookup_status(TYPE_ENCR, t.id),
+                "INTEG" => lookup_status(TYPE_INTEG, t.id),
+                _ => continue,
+            };
+            let score = status.score();
+            if score > worst {
+                worst = score;
+            }
+        }
+    }
+    worst
+}
+
+/// A map used to deduplicate session keys during tests.
+#[allow(dead_code)]
+type SessionMap = HashMap<SessionKey, SessionState>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn civil_date_conversion() {
+        // 1970-01-01
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        // 2026-08-29
+        let days = 20694; // approx days since epoch for 2026-08-29
+        let (y, m, d) = civil_from_days(days);
+        assert_eq!((y, m, d), (2026, 8, 29));
+    }
+
+    #[test]
+    fn ipv4_dispatch() {
+        // Build a minimal IPv4 UDP packet to port 500 with a fake IKE header.
+        let mut frame = vec![0u8; 14 + 20 + 8 + 28];
+        // Ethernet: dst(6) src(6) ethertype 0x0800
+        frame[12] = 0x08;
+        frame[13] = 0x00;
+        // IPv4 header
+        frame[14] = 0x45; // version 4, ihl 5
+        frame[14 + 9] = 17; // UDP
+        frame[14 + 12] = 10;
+        frame[14 + 13] = 0;
+        frame[14 + 14] = 0;
+        frame[14 + 15] = 1;
+        frame[14 + 16] = 10;
+        frame[14 + 17] = 0;
+        frame[14 + 18] = 0;
+        frame[14 + 19] = 2;
+        // UDP header: src port 500, dst port 500, len, checksum
+        let udp_off = 14 + 20;
+        frame[udp_off] = 0x01;
+        frame[udp_off + 1] = 0xF4; // 500
+        frame[udp_off + 2] = 0x01;
+        frame[udp_off + 3] = 0xF4; // 500
+        // IKE header: version 0x20 (IKEv2), exchange 34
+        let ike_off = udp_off + 8;
+        frame[ike_off + 16] = 0x01; // next payload SA
+        frame[ike_off + 17] = 0x20; // version
+        frame[ike_off + 18] = 34; // exchange
+        frame[ike_off + 24..ike_off + 28].copy_from_slice(&[0, 0, 0, 28]); // length
+
+        let proc = CaptureProcessor::new(false);
+        let outcome = proc.process_frame(&frame, 0.0);
+        assert!(matches!(outcome, PacketOutcome::None));
+        // Session should be accumulated.
+        assert_eq!(proc.sessions.len(), 1);
+        let (sessions, _) = proc.flush();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].src_ip, "10.0.0.1");
+        assert_eq!(sessions[0].dst_ip, "10.0.0.2");
+        assert_eq!(sessions[0].ike_version, 2);
+        assert_eq!(sessions[0].exchange_type_name, "IKE_SA_INIT");
+    }
+
+    #[test]
+    fn non_ip_frame_ignored() {
+        let proc = CaptureProcessor::new(false);
+        let outcome = proc.process_frame(&[0u8; 14], 0.0);
+        assert!(matches!(outcome, PacketOutcome::None));
+        assert!(proc.sessions.is_empty());
+    }
+
+    #[test]
+    fn min_proposal_score_weakest_wins() {
+        use crate::parser::ike::TransformInternal;
+        let good = ProposalInternal {
+            num: 1,
+            protocol: "IKE".to_string(),
+            transforms: vec![TransformInternal {
+                transform_type: "ENCR".to_string(),
+                id: 18,
+                name: "AES-GCM-16".to_string(),
+                keylen: 256,
+            }],
+        };
+        let weak = ProposalInternal {
+            num: 2,
+            protocol: "IKE".to_string(),
+            transforms: vec![TransformInternal {
+                transform_type: "ENCR".to_string(),
+                id: 2,
+                name: "DES".to_string(),
+                keylen: 64,
+            }],
+        };
+        assert_eq!(min_proposal_score(&[good.clone()]), 0.0);
+        assert_eq!(min_proposal_score(&[good, weak]), 1.0);
+    }
+}
