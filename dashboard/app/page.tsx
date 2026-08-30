@@ -4,7 +4,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { RiskGauge } from "@/components/RiskGauge";
 import { AlertTicker } from "@/components/AlertTicker";
 import { SessionTable, Session } from "@/components/SessionTable";
-import { Activity, Zap, Database } from "lucide-react";
+import { Activity, Zap } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 interface Alert {
@@ -44,7 +44,7 @@ export default function Home() {
                   message: data.top_alert,
                   severity: "CRITICAL",
                   timestamp: data.timestamp || new Date().toISOString()
-                },
+                } as Alert,
                 ...prev
               ].slice(0, 10));
             }
@@ -69,6 +69,12 @@ export default function Home() {
       if (wsRef.current) wsRef.current.close();
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent('ws-status', { detail: wsStatus }));
+    }
+  }, [wsStatus]);
 
   return (
     <div className="flex flex-col h-full bg-background p-6 space-y-6">
@@ -101,17 +107,6 @@ export default function Home() {
             <SessionTable sessions={sessions} />
           </CardContent>
         </Card>
-      </div>
-
-      <div className="flex items-center gap-4 text-xs text-muted-foreground border-t border-border/50 pt-4 mt-auto">
-        <div className="flex items-center gap-2">
-          <div className={`h-2 w-2 rounded-full ${wsStatus === 'connected' ? 'bg-safe animate-pulse' : 'bg-critical'}`} />
-          Engine: {wsStatus === 'connected' ? 'Connected' : 'Disconnected'}
-        </div>
-        <div className="flex items-center gap-2 ml-4">
-          <Database className="h-3 w-3" />
-          {sessions.length} sessions in memory
-        </div>
       </div>
     </div>
   );

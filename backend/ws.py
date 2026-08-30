@@ -57,6 +57,7 @@ async def broadcast_session_update(session: dict[str, Any]) -> None:
             "ike_version": session.get("ike_version"),
             "ip_version": session.get("ip_version"),
             "exchange_type": session.get("exchange_type_name"),
+            "exchange_type_name": session.get("exchange_type_name"),
             "vpn_mode": session.get("vpn_mode"),
             "src_ip": session.get("src_ip"),
             "top_alert": session.get("top_alert"),

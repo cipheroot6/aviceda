@@ -25,9 +25,6 @@ use nom::IResult;
 
 pub const IKE_HEADER_LEN: usize = 28;
 
-pub const VERSION_IKEV1: u8 = 0x10;
-pub const VERSION_IKEV2: u8 = 0x20;
-
 /// IKEv2 exchange types (RFC 7296).
 pub const EXCH_V2_SA_INIT: u8 = 34;
 pub const EXCH_V2_AUTH: u8 = 35;
@@ -47,8 +44,10 @@ pub struct IKEHeader {
     pub responder_spi: String,
     pub next_payload: u8,
     pub major_version: u8,
+    #[allow(dead_code)]
     pub minor_version: u8,
     pub exchange_type: u8,
+    #[allow(dead_code)]
     pub flags: u8,
     pub message_id: u32,
     pub length: u32,

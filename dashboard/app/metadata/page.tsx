@@ -71,7 +71,7 @@ const getSeverityColor = (severity: string) => {
   }
 };
 
-function ExposureList({ title, icon: Icon, items, emptyText }: { title: string, icon: any, items: ExposureEvent[], emptyText: string }) {
+function ExposureList({ title, icon: Icon, items, emptyText }: { title: string, icon: React.ElementType, items: ExposureEvent[], emptyText: string }) {
   return (
     <Card className="bg-card h-full flex flex-col">
       <CardHeader>

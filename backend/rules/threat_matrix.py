@@ -1,4 +1,4 @@
-w"""Threat Matrix Builder — maps rule hits to MITRE-ATT&CK-style IPsec tactics."""
+"""Threat Matrix Builder — maps rule hits to MITRE-ATT&CK-style IPsec tactics."""
 
 from __future__ import annotations
 from typing import Any

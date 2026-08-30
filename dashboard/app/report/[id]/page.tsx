@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useParams } from "next/navigation";
 import { Document, Page, pdfjs } from 'react-pdf';
 import { FileText, Download, LayoutTemplate, AlertCircle, Loader2 } from "lucide-react";
@@ -18,7 +18,6 @@ export default function ReportPage() {
   const sessionId = params.id as string;
   
   const [numPages, setNumPages] = useState<number>();
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const pdfUrl = `http://localhost:8000/report/${sessionId}/pdf`;
@@ -27,14 +26,12 @@ export default function ReportPage() {
 
   function onDocumentLoadSuccess({ numPages }: { numPages: number }): void {
     setNumPages(numPages);
-    setLoading(false);
     setError(null);
   }
 
   function onDocumentLoadError(error: Error) {
     console.error("PDF load error:", error);
     setError("Failed to load PDF. The session might not exist or the backend is offline.");
-    setLoading(false);
   }
 
   return (

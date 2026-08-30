@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::parser::esp::{EmitReason, FlowAccumulator, FlowKey, FlowState};
 use crate::parser::ike::{
     exchange_type_name, parse_ike_header, IKEHeader, ProposalInternal, EXCH_V1_AGGRESSIVE,
+    EXCH_V1_QUICK, EXCH_V2_AUTH,
 };
 use crate::parser::ikev1::{extract_v1_auth_method, parse_v1_sa_body};
 use crate::parser::ikev2::walk_v2_payloads;
@@ -178,7 +179,7 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 }
 
 /// Result of processing a single packet.
-enum PacketOutcome {
+pub(crate) enum PacketOutcome {
     IKE(SessionEvent),
     Flow(FlowEvent),
     None,
@@ -274,88 +275,118 @@ impl CaptureProcessor {
             responder_spi: header.responder_spi.clone(),
         };
 
-        let mut entry = self.sessions.entry(key).or_insert_with(|| {
-            SessionState::new(
-                SessionKey {
-                    src_ip: src.clone(),
-                    dst_ip: dst.clone(),
-                    initiator_spi: header.initiator_spi.clone(),
-                    responder_spi: header.responder_spi.clone(),
-                },
-                &header,
-                ip_version,
-                ts,
-            )
-        });
+        // Layer 2/3 fields to be recorded into the session state.
+        let ike_ver = header.ike_version();
+        let exchange = header.exchange_type;
+        let responder_spi = header.responder_spi.clone();
 
-        let state = entry.value_mut();
+        // The DashMap entry (and its RefMut) must be dropped before any
+        // `self.sessions.remove/remove_*` call below, otherwise re-acquiring the
+        // shard lock deadlocks. All accumulation is scoped to this block.
+        {
+            let mut entry = self.sessions.entry(key.clone()).or_insert_with(|| {
+                SessionState::new(
+                    SessionKey {
+                        src_ip: src.clone(),
+                        dst_ip: dst.clone(),
+                        initiator_spi: header.initiator_spi.clone(),
+                        responder_spi: header.responder_spi.clone(),
+                    },
+                    &header,
+                    ip_version,
+                    ts,
+                )
+            });
+            let state = entry.value_mut();
 
-        // Retransmit detection: duplicate message_id within 2s window.
-        if header.message_id == state.last_message_id && ts - state.last_message_ts <= 2.0 {
-            state.retransmit_count += 1;
-        }
-        state.last_message_id = header.message_id;
-        state.last_message_ts = ts;
+            // Retransmit detection: duplicate message_id within 2s window.
+            if header.message_id == state.last_message_id && ts - state.last_message_ts <= 2.0 {
+                state.retransmit_count += 1;
+            }
+            state.last_message_id = header.message_id;
+            state.last_message_ts = ts;
 
-        // Track inter-packet deltas.
-        if !state.packet_deltas_ms.is_empty() || state.packet_deltas_ms.capacity() > 0 {
-            let delta = (ts - state.last_ts) * 1000.0;
-            state.packet_deltas_ms.push(delta);
-        }
-        state.last_ts = ts;
+            // Track inter-packet deltas.
+            if !state.packet_deltas_ms.is_empty() || state.packet_deltas_ms.capacity() > 0 {
+                let delta = (ts - state.last_ts) * 1000.0;
+                state.packet_deltas_ms.push(delta);
+            }
+            state.last_ts = ts;
 
-        // NAT-T: port 4500 on either side.
-        if src_port == 4500 || dst_port == 4500 {
-            state.nat_traversal = true;
-        }
+            // NAT-T: port 4500 on either side.
+            if src_port == 4500 || dst_port == 4500 {
+                state.nat_traversal = true;
+            }
 
-        // Parse payload chain by version.
-        let body_after_header = &body[28..];
-        match header.ike_version() {
-            2 => {
-                if let Ok(res) = walk_v2_payloads(header.next_payload, body_after_header, header.length) {
-                    if !res.proposals.is_empty() {
-                        state.proposals = res.proposals;
-                    }
-                    if let Some(lifetime) = res.sa_lifetime_seconds {
-                        state.sa_lifetime_seconds = lifetime;
-                    }
-                    if !res.notify_payloads.is_empty() {
-                        state.notify_payloads = res.notify_payloads;
-                    }
-                    if !res.vendor_ids.is_empty() {
-                        state.vendor_ids = res.vendor_ids;
-                    }
-                    if res.has_nat_t_vendor {
-                        state.nat_traversal = true;
-                    }
-                    // PFS: CREATE_CHILD_SA with a DH transform in proposals.
-                    if header.exchange_type == 36 {
-                        state.pfs_enabled = state
-                            .proposals
-                            .iter()
-                            .any(|p| p.transforms.iter().any(|t| t.transform_type == "DH"));
+            // A key created from the very first (initiator) SA_* packet may have
+            // been formed with an empty responder SPI; backfill it once known.
+            if state.responder_spi.is_empty() && !responder_spi.is_empty() {
+                state.responder_spi = responder_spi.clone();
+            }
+
+            // Parse payload chain by version.
+            let body_after_header = &body[28..];
+            match ike_ver {
+                2 => {
+                    if let Ok(res) = walk_v2_payloads(header.next_payload, body_after_header, header.length) {
+                        if !res.proposals.is_empty() {
+                            state.proposals = res.proposals;
+                        }
+                        if let Some(lifetime) = res.sa_lifetime_seconds {
+                            state.sa_lifetime_seconds = lifetime;
+                        }
+                        if !res.notify_payloads.is_empty() {
+                            state.notify_payloads = res.notify_payloads;
+                        }
+                        if !res.vendor_ids.is_empty() {
+                            state.vendor_ids = res.vendor_ids;
+                        }
+                        if res.has_nat_t_vendor {
+                            state.nat_traversal = true;
+                        }
+                        // PFS: CREATE_CHILD_SA with a DH transform in proposals.
+                        if exchange == 36 {
+                            state.pfs_enabled = state
+                                .proposals
+                                .iter()
+                                .any(|p| p.transforms.iter().any(|t| t.transform_type == "DH"));
+                        }
                     }
                 }
-            }
-            1 => {
-                // IKEv1 SA payload is the first payload (next_payload == 1).
-                if header.next_payload == 1 && body_after_header.len() >= 4 {
-                    let sa_len = u16::from_be_bytes([body_after_header[2], body_after_header[3]]) as usize;
-                    if sa_len >= 4 && sa_len <= body_after_header.len() {
-                        let sa_body = &body_after_header[4..sa_len];
-                        if let Ok((_, proposals)) = parse_v1_sa_body(sa_body) {
-                            if !proposals.is_empty() {
-                                state.proposals = proposals;
+                1 => {
+                    // IKEv1 SA payload is the first payload (next_payload == 1).
+                    if header.next_payload == 1 && body_after_header.len() >= 4 {
+                        let sa_len = u16::from_be_bytes([body_after_header[2], body_after_header[3]]) as usize;
+                        if sa_len >= 4 && sa_len <= body_after_header.len() {
+                            let sa_body = &body_after_header[4..sa_len];
+                            if let Ok((_, proposals)) = parse_v1_sa_body(sa_body) {
+                                if !proposals.is_empty() {
+                                    state.proposals = proposals;
+                                }
+                            }
+                            if let Some(auth) = extract_v1_auth_method(sa_body) {
+                                state.auth_method = auth;
                             }
                         }
-                        if let Some(auth) = extract_v1_auth_method(sa_body) {
-                            state.auth_method = auth;
-                        }
                     }
                 }
+                _ => {}
             }
-            _ => {}
+        }
+
+        // Live-mode emission: consider the handshake complete (and thus
+        // release this accumulated session for downstream processing) when the
+        // SA-establishing exchange for that IKE version is observed. Without
+        // this, sessions only ever surface on stop_capture()/EOF flush.
+        let complete = match ike_ver {
+            2 => exchange == EXCH_V2_AUTH,
+            1 => exchange == EXCH_V1_QUICK,
+            _ => false,
+        };
+        if complete {
+            if let Some((_, done)) = self.sessions.remove(&key) {
+                return PacketOutcome::IKE(done.to_event());
+            }
         }
 
         PacketOutcome::None
@@ -607,6 +638,7 @@ pub fn run_live_capture(
 ) -> Result<(), String> {
     let mut cap = pcap::Capture::from_device(interface)
         .map_err(|e| e.to_string())?
+        .promisc(true)
         .immediate_mode(true)
         .open()
         .map_err(|e| e.to_string())?;
@@ -682,6 +714,7 @@ fn session_event_from_state(state: &SessionState) -> SessionEvent {
 
 /// Compute the weakest-proposal score (plan.md §6.1 feature 20) for a set of
 /// proposals. Exposed for the backend's `min_proposal_score` feature.
+#[allow(dead_code)]
 pub fn min_proposal_score(proposals: &[ProposalInternal]) -> f64 {
     let mut worst = 0.0f64;
     for p in proposals {

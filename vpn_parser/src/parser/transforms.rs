@@ -33,6 +33,7 @@ impl Status {
         }
     }
 
+    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
             Status::Good => "GOOD",

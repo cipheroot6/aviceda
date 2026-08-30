@@ -5,7 +5,7 @@
 //! `to_dict()` method returning a plain JSON-serializable Python dict.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyDict, PyList};
+use pyo3::types::{PyDict, PyList};
 
 use crate::capture::{FlowEvent, SessionEvent};
 use crate::parser::ike::ProposalInternal;

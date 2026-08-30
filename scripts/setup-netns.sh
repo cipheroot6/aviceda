@@ -3,11 +3,25 @@
 # generation (plan_rust.md §7). Run as root: sudo ./scripts/setup-netns.sh
 set -euo pipefail
 
+ip netns del vpn-left 2>/dev/null || true
+ip netns del vpn-right 2>/dev/null || true
+ip link del br-vpn 2>/dev/null || true
+
 ip netns add vpn-left
 ip netns add vpn-right
-ip link add veth-left type veth peer name veth-right
+
+ip link add br-vpn type bridge
+ip link set br-vpn up
+
+ip link add veth-left-out type veth peer name veth-left
 ip link set veth-left netns vpn-left
+ip link set veth-left-out master br-vpn
+ip link set veth-left-out up
+
+ip link add veth-right-out type veth peer name veth-right
 ip link set veth-right netns vpn-right
+ip link set veth-right-out master br-vpn
+ip link set veth-right-out up
 
 # IPv4 addresses
 ip netns exec vpn-left  ip addr add 10.0.0.1/30 dev veth-left

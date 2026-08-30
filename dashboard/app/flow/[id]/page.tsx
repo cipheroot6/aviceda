@@ -71,7 +71,7 @@ export default function FlowDetailPage() {
           {flow.traffic_type && (
             <Badge variant="outline" className="text-primary border-primary/50 bg-primary/10 px-3 py-1 text-sm">
               <Activity className="h-4 w-4 mr-2 inline" />
-              {flow.traffic_type} ({(flow.confidence * 100).toFixed(0)}%)
+              {flow.traffic_type} {flow.confidence !== undefined && `(${(flow.confidence * 100).toFixed(0)}%)`}
             </Badge>
           )}
         </div>

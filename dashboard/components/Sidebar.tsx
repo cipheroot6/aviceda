@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { 
@@ -18,6 +19,13 @@ const navigation = [
 
 export function Sidebar() {
   const pathname = usePathname();
+  const [wsStatus, setWsStatus] = useState("connecting");
+
+  useEffect(() => {
+    const handler = (e: Event) => setWsStatus((e as CustomEvent).detail);
+    window.addEventListener('ws-status', handler);
+    return () => window.removeEventListener('ws-status', handler);
+  }, []);
 
   return (
     <div className="flex h-full w-64 flex-col border-r border-sidebar-border bg-sidebar px-4 py-6">
@@ -51,8 +59,8 @@ export function Sidebar() {
       
       <div className="mt-auto border-t border-sidebar-border pt-4">
         <div className="flex items-center gap-2 px-2">
-          <div className="h-2 w-2 rounded-full bg-safe animate-pulse" />
-          <span className="text-xs text-muted-foreground">Engine Online</span>
+          <div className={`h-2 w-2 rounded-full ${wsStatus === 'connected' ? 'bg-safe animate-pulse' : 'bg-critical'}`} />
+          <span className="text-xs text-muted-foreground">Capture Sensor: {wsStatus === 'connected' ? 'Connected' : 'Disconnected'}</span>
         </div>
       </div>
     </div>

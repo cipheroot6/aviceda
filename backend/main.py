@@ -44,9 +44,23 @@ class CaptureStartRequest(BaseModel):
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global _capture_task
+    global _capture_task, _capture_active
     await db.init_db()
     _capture_task = asyncio.create_task(_capture_worker())
+
+    if vpn_parser is not None:
+        loop = asyncio.get_running_loop()
+        def on_session(session_obj: Any) -> None:
+            loop.call_soon_threadsafe(_capture_queue.put_nowait, ("session", session_obj))
+        def on_flow(flow_obj: Any) -> None:
+            loop.call_soon_threadsafe(_capture_queue.put_nowait, ("flow", flow_obj))
+        try:
+            await asyncio.to_thread(vpn_parser.start_live_capture, "br-vpn", on_session, on_flow)
+            _capture_active = True
+            print("Capture started on br-vpn automatically")
+        except Exception as e:
+            print(f"Failed to auto-start capture on br-vpn: {e}")
+
     try:
         yield
     finally:

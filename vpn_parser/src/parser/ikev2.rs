@@ -11,7 +11,7 @@ use nom::number::complete::{be_u16, be_u8};
 use nom::IResult;
 
 use super::ike::{IKE_HEADER_LEN, ProposalInternal, TransformInternal};
-use super::transforms::{lookup_name, transform_type_name, TYPE_DH, TYPE_ENCR};
+use super::transforms::{lookup_name, transform_type_name};
 
 /// Generic payload header (RFC 7296 §3.2): next payload (1), critical (1),
 /// length (2).
@@ -270,6 +270,7 @@ pub fn walk_v2_payloads(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::transforms::{TYPE_DH, TYPE_ENCR};
 
     /// Build a minimal IKEv2 SA payload with one proposal containing an
     /// ENCR AES-GCM (id 18, keylen 256) and a DH group 19 transform, using

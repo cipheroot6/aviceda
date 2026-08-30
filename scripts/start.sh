@@ -8,13 +8,35 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-# 1. Build the Rust extension — release build required for demo-day performance
+# Authenticate sudo in the foreground so the background backend process doesn't get stuck
+echo "[+] Requesting administrative privileges for packet capture..."
+sudo -v
+
+
+# 1. Build the Rust extension — release build required for demo-day performance.
+# First make this idempotent: a previously-started backend holds the compiled
+# `.so` open, and NIP/tmp leftovers from an aborted install both make the
+# rebuild fail. Stop the old backend and clear any stale `~*_parser` leftovers
+# before/after building.
+pkill -f 'uvicorn main:app' 2>/dev/null || true
+sleep 1
+
+clear_leftovers() {
+  rm -rf "$ROOT"/.venv/lib/python*/site-packages/~*_parser \
+         "$ROOT"/.venv/lib/python*/site-packages/~*_parser-*.dist-info 2>/dev/null || true
+}
+
 echo "[+] Building vpn_parser (maturin develop --release)..."
+clear_leftovers
 (cd vpn_parser && source ../.venv/bin/activate && PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 maturin develop --release)
+clear_leftovers
 
 # 2. Start backend + dashboard in the background
-echo "[+] Starting backend on :8000 ..."
-(cd backend && source ../.venv/bin/activate && exec uvicorn main:app --port 8000 --reload) &
+echo "[+] Starting backend on :8000 (requires sudo for packet capture)..."
+# Use the ABSOLUTE venv path: the previous relative `../.venv` under sudo made
+# Python see `/backend/../.venv` as sys.prefix, emitting a RuntimeWarning and
+# risking C-extension import failures (crash) on non-root setups.
+(cd backend && exec sudo "$ROOT/.venv/bin/python" -m uvicorn main:app --host 0.0.0.0 --port 8000) &
 BACKEND_PID=$!
 
 echo "[+] Starting dashboard on :3000 ..."

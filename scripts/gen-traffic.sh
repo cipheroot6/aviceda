@@ -13,9 +13,14 @@ fi
 SCENARIO=$1
 TRAFFIC=$2
 
+# Cleanup leftover background processes from previous runs
+ip netns exec vpn-right pkill iperf3 || true
+ip netns exec vpn-left pkill iperf3 || true
+ip netns exec vpn-right pkill nc || true
+
 case $TRAFFIC in
   voip)
-    ip netns exec vpn-right iperf3 -s -u -p 5004 &
+    ip netns exec vpn-right iperf3 -s -p 5004 &
     ip netns exec vpn-left  iperf3 -c 10.0.0.2 -u -b 64k -l 160 -t 30 -p 5004
     ;;
   video)

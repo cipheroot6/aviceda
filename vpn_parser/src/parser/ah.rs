@@ -20,6 +20,7 @@ use nom::IResult;
 /// Parsed AH header.
 #[derive(Debug, Clone)]
 pub struct AHHeader {
+    #[allow(dead_code)]
     pub next_header: u8,
     pub spi: u32,
     pub seq: u32,
