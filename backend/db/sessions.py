@@ -117,6 +117,21 @@ async def insert_rule_hits(session_id: str, rule_hits: list[dict[str, Any]]) -> 
         await db.commit()
 
 
+async def get_recent_rule_hits(limit: int = 5000) -> list[dict[str, Any]]:
+    """Return the most recent rule hits across all sessions."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        # Join with sessions to order by timestamp (or just fetch rule_hits if order doesn't strictly matter for the matrix)
+        cursor = await db.execute(
+            """SELECT h.* FROM rule_hits h 
+               JOIN sessions s ON h.session_id = s.session_id 
+               ORDER BY s.timestamp DESC LIMIT ?""", 
+            (limit,)
+        )
+        rows = await cursor.fetchall()
+        return [dict(r) for r in rows]
+
+
 async def insert_ml_result(
     session_id: str | None,
     flow_id: str | None,

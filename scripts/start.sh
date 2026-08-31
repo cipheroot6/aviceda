@@ -22,13 +22,13 @@ pkill -f 'uvicorn main:app' 2>/dev/null || true
 sleep 1
 
 clear_leftovers() {
-  rm -rf "$ROOT"/.venv/lib/python*/site-packages/~*_parser \
-         "$ROOT"/.venv/lib/python*/site-packages/~*_parser-*.dist-info 2>/dev/null || true
+  sudo rm -rf "$ROOT"/.venv/lib/python*/site-packages/~*_parser \
+              "$ROOT"/.venv/lib/python*/site-packages/~*_parser-*.dist-info 2>/dev/null || true
 }
 
 echo "[+] Building vpn_parser (maturin develop --release)..."
 clear_leftovers
-(cd vpn_parser && source ../.venv/bin/activate && PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 maturin develop --release)
+(cd vpn_parser && source ../.venv/bin/activate && maturin develop --release)
 clear_leftovers
 
 # 2. Start backend + dashboard in the background

@@ -17,6 +17,9 @@ import { Sidebar } from "@/components/Sidebar";
 export const metadata: Metadata = {
   title: "VPN Analyzer",
   description: "IPsec VPN Protocol Analyzer & Security Assessment Framework",
+  other: {
+    "darkreader-lock": "true",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

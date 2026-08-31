@@ -281,10 +281,7 @@ async def health() -> dict[str, Any]:
 async def get_threat_matrix() -> dict[str, Any]:
     # Fetch all rule hits across the database to build a global threat matrix
     # In a real scenario, this could be filtered by time, but for the demo we fetch a set limit
-    sessions = await db.list_sessions(limit=500)
-    all_hits = []
-    for s in sessions:
-        all_hits.extend(s.get("rule_hits", []))
+    all_hits = await db.get_recent_rule_hits(limit=5000)
     matrix = threat_matrix.build_matrix(all_hits)
     return {"matrix": matrix}
 
