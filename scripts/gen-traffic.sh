@@ -20,34 +20,53 @@ ip netns exec vpn-right pkill nc || true
 
 case $TRAFFIC in
   voip)
-    ip netns exec vpn-right iperf3 -s -p 5004 &
-    ip netns exec vpn-left  iperf3 -c 10.0.0.2 -u -b 64k -l 160 -t 30 -p 5004
+    ip netns exec vpn-right iperf3 -s -p 5004 -1 &
+    SERVER_PID=$!
+    sleep 1
+    timeout 10 ip netns exec vpn-left iperf3 -c 10.0.0.2 -u -b 64k -l 160 -t 5 -p 5004 || true
+    kill $SERVER_PID 2>/dev/null || true
+    wait $SERVER_PID 2>/dev/null || true
     ;;
   video)
-    ip netns exec vpn-right iperf3 -s &
-    ip netns exec vpn-left  iperf3 -c 10.0.0.2 -b 4M -t 30
+    ip netns exec vpn-right iperf3 -s -p 5005 -1 &
+    SERVER_PID=$!
+    sleep 1
+    timeout 10 ip netns exec vpn-left iperf3 -c 10.0.0.2 -b 4M -t 5 -p 5005 || true
+    kill $SERVER_PID 2>/dev/null || true
+    wait $SERVER_PID 2>/dev/null || true
     ;;
   web)
-    for i in $(seq 1 50); do
-      ip netns exec vpn-left curl -s http://10.0.0.2/ > /dev/null
+    # Start a simple HTTP server in the background
+    ip netns exec vpn-right python3 -m http.server 80 &
+    HTTP_PID=$!
+    sleep 1
+    for i in $(seq 1 10); do
+      timeout 2 ip netns exec vpn-left curl -s http://10.0.0.2/ > /dev/null || true
       sleep $((RANDOM % 3))
     done
+    kill $HTTP_PID 2>/dev/null || true
+    wait $HTTP_PID 2>/dev/null || true
     ;;
   email)
-    ip netns exec vpn-left swaks --to test@right --server 10.0.0.2 \
-      --attach /tmp/testfile.txt --silent
+    ip netns exec vpn-right nc -l 25 >/dev/null &
+    NC_PID=$!
+    sleep 1
+    timeout 5 ip netns exec vpn-left swaks --to test@right --server 10.0.0.2 \
+      --attach /tmp/testfile.txt --silent || true
+    kill $NC_PID 2>/dev/null || true
     ;;
   icmp)
-    ip netns exec vpn-left ping -c 100 -i 0.5 10.0.0.2
+    timeout 10 ip netns exec vpn-left ping -c 10 -i 0.5 10.0.0.2 || true
     ;;
   chat)
-    ip netns exec vpn-right nc -lu 5005 &
+    ip netns exec vpn-right nc -lu 5006 >/dev/null &
+    SERVER_PID=$!
     ip netns exec vpn-left bash -c '
-      (while true; do echo "ping" | nc -u -w0 10.0.0.2 5005; sleep 30; done) &
-      for i in $(seq 1 200); do
-        echo "msg-$i" | nc -u -w0 10.0.0.2 5005
-        sleep $(awk "BEGIN{print (RANDOM%1000)/500}")
-      done'
+      for i in $(seq 1 40); do
+        echo "msg-$i" | timeout 1 nc -u -w0 10.0.0.2 5006
+        sleep 0.1
+      done' || true
+    kill $SERVER_PID 2>/dev/null || true
     ;;
   *)
     echo "Unknown traffic type: $TRAFFIC" >&2

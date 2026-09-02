@@ -58,6 +58,11 @@ ai_*.md
 # Local Tools
 .omo/
 
+# Datasets
+dataset/esp_traffic/raw_pcaps/
+*.pcap
+*.csv
+
 # OS & Temp Files
 Thumbs.db
 *.tmp
