@@ -212,39 +212,86 @@ async def get_flow(flow_id: str) -> dict[str, Any] | None:
         return flow
 
 
+async def _compute_stats(db: aiosqlite.Connection, session_filter: str = "", params: list[Any] | None = None) -> dict[str, Any]:
+    if params is None:
+        params = []
+    
+    where_clause = f"WHERE {session_filter}" if session_filter else ""
+    where_and_clause = f"AND {session_filter}" if session_filter else ""
+
+    async def scalar(sql: str, p: list[Any]) -> Any:
+        cur = await db.execute(sql, p)
+        row = await cur.fetchone()
+        return row[0] if row else 0
+
+    session_count = await scalar(f"SELECT COUNT(*) FROM sessions {where_clause}", params)
+    
+    # If filtering by session IDs, we might not have flow filtering easily unless flows are linked by session_id.
+    # But wait, esp_flows doesn't have a session_id column in this schema.
+    # So if filtering by session, flow_count can just be 0 or we skip it, but let's just use total flow count if no filter.
+    if session_filter:
+        flow_count = 0 
+    else:
+        flow_count = await scalar("SELECT COUNT(*) FROM esp_flows", [])
+
+    critical = await scalar(f"SELECT COUNT(*) FROM sessions WHERE verdict = 'CRITICAL' {where_and_clause}", params)
+    warn = await scalar(f"SELECT COUNT(*) FROM sessions WHERE verdict = 'WARN' {where_and_clause}", params)
+    safe = await scalar(f"SELECT COUNT(*) FROM sessions WHERE verdict = 'SAFE' {where_and_clause}", params)
+
+    # Traffic Distribution
+    traffic_rows = await (await db.execute(f"SELECT traffic_type, COUNT(*) as c FROM sessions {where_clause} GROUP BY traffic_type", params)).fetchall()
+    traffic_distribution = []
+    for r in traffic_rows:
+        t_type = r[0] if r[0] else "Unknown"
+        traffic_distribution.append({"name": t_type, "value": r[1]})
+
+    # Proposals parsing for DH and Ciphers
+    cipher_rows = await (await db.execute(f"SELECT proposals FROM sessions WHERE proposals IS NOT NULL {where_and_clause}", params)).fetchall()
+    cipher_hist: dict[str, int] = {}
+    dh_hist: dict[str, int] = {}
+    
+    for row in cipher_rows:
+        proposals = _decode({"proposals": row[0]})["proposals"]
+        if not isinstance(proposals, list):
+            continue
+        for prop in proposals:
+            for transform in prop.get("transforms", []):
+                t_type = transform.get("type")
+                name = transform.get("name", "unknown")
+                if t_type == "ENCR":
+                    cipher_hist[name] = cipher_hist.get(name, 0) + 1
+                elif t_type == "DH":
+                    dh_hist[name] = dh_hist.get(name, 0) + 1
+
+    cipher_modes = [{"name": k, "count": v} for k, v in cipher_hist.items()]
+    dh_groups = [{"name": k, "count": v} for k, v in dh_hist.items()]
+
+    return {
+        "session_count": session_count,
+        "flow_count": flow_count,
+        "verdict_counts": {"SAFE": safe, "WARN": warn, "CRITICAL": critical},
+        "traffic_distribution": traffic_distribution,
+        "cipher_modes": cipher_modes,
+        "dh_groups": dh_groups,
+    }
+
+
 async def get_stats() -> dict[str, Any]:
-    """Return aggregate statistics: counts, cipher/DH histogram, alert history."""
+    """Return aggregate statistics for all sessions."""
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
+        return await _compute_stats(db)
 
-        async def scalar(sql: str, *params: Any) -> Any:
-            cur = await db.execute(sql, params)
-            row = await cur.fetchone()
-            return row[0] if row else None
 
-        session_count = await scalar("SELECT COUNT(*) FROM sessions")
-        flow_count = await scalar("SELECT COUNT(*) FROM esp_flows")
-        critical = await scalar("SELECT COUNT(*) FROM sessions WHERE verdict = 'CRITICAL'")
-        warn = await scalar("SELECT COUNT(*) FROM sessions WHERE verdict = 'WARN'")
-        safe = await scalar("SELECT COUNT(*) FROM sessions WHERE verdict = 'SAFE'")
-
-        cipher_rows = await (await db.execute(
-            "SELECT proposals FROM sessions WHERE proposals IS NOT NULL"
-        )).fetchall()
-        cipher_histogram: dict[str, int] = {}
-        for row in cipher_rows:
-            proposals = _decode({"proposals": row[0]})["proposals"]
-            if not isinstance(proposals, list):
-                continue
-            for prop in proposals:
-                for transform in prop.get("transforms", []):
-                    if transform.get("type") == "ENCR":
-                        name = transform.get("name", "unknown")
-                        cipher_histogram[name] = cipher_histogram.get(name, 0) + 1
-
+async def get_stats_for_sessions(session_ids: list[str]) -> dict[str, Any]:
+    """Return aggregate statistics isolated to specific sessions."""
+    if not session_ids:
         return {
-            "session_count": session_count,
-            "flow_count": flow_count,
-            "verdict_counts": {"SAFE": safe, "WARN": warn, "CRITICAL": critical},
-            "cipher_histogram": cipher_histogram,
+            "session_count": 0, "flow_count": 0,
+            "verdict_counts": {"SAFE": 0, "WARN": 0, "CRITICAL": 0},
+            "traffic_distribution": [], "cipher_modes": [], "dh_groups": []
         }
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        placeholders = ",".join("?" for _ in session_ids)
+        return await _compute_stats(db, f"session_id IN ({placeholders})", session_ids)

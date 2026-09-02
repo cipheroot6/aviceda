@@ -43,6 +43,11 @@ async def _send(event: str, payload: dict[str, Any]) -> None:
         async with _lock:
             for client in dead:
                 _clients.discard(client)
+        for client in dead:
+            try:
+                await client.close()
+            except Exception:
+                pass
 
 
 async def broadcast_session_update(session: dict[str, Any]) -> None:

@@ -8,6 +8,9 @@ Routes (plan_rust.md §4.9): /upload, /capture/start, /capture/stop,
 from __future__ import annotations
 
 import asyncio
+import logging
+import shutil
+import tempfile
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -162,7 +165,7 @@ async def _capture_worker() -> None:
                 await process_flow(payload)
         except Exception:
             # Ingestion must never crash the worker; log and continue.
-            pass
+            logging.exception("Error processing capture event")
         finally:
             _capture_queue.task_done()
 
@@ -176,10 +179,9 @@ async def upload_pcap(file: UploadFile = File(...)) -> dict[str, Any]:
     if vpn_parser is None:
         raise HTTPException(status_code=503, detail="vpn_parser extension not available")
 
-    path = f"/tmp/{file.filename}"
-    contents = await file.read()
-    with open(path, "wb") as f:
-        f.write(contents)
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".pcap") as tmp:
+        shutil.copyfileobj(file.file, tmp)
+        path = tmp.name
 
     # parse_pcap is synchronous Rust — MUST run in a thread to avoid blocking
     # the event loop.
@@ -187,7 +189,11 @@ async def upload_pcap(file: UploadFile = File(...)) -> dict[str, Any]:
 
     processed_sessions = [await process_session(s) for s in sessions]
     processed_flows = [await process_flow(f) for f in flows]
-    return {"sessions": len(processed_sessions), "flows": len(processed_flows)}
+    return {
+        "sessions": len(processed_sessions), 
+        "flows": len(processed_flows),
+        "session_ids": [s["session_id"] for s in processed_sessions]
+    }
 
 
 @app.post("/capture/start")
@@ -270,6 +276,15 @@ async def get_flow(flow_id: str) -> dict[str, Any]:
 @app.get("/stats")
 async def stats() -> dict[str, Any]:
     return await db.get_stats()
+
+
+class BatchStatsRequest(BaseModel):
+    session_ids: list[str]
+
+
+@app.post("/stats/batch")
+async def stats_batch(req: BatchStatsRequest) -> dict[str, Any]:
+    return await db.get_stats_for_sessions(req.session_ids)
 
 
 @app.get("/health")

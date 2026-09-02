@@ -8,7 +8,7 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 from reportlab.lib import colors
-from jinja2 import Template
+from jinja2 import Environment, select_autoescape
 
 
 def generate_executive_pdf(session: dict[str, Any]) -> bytes:
@@ -156,5 +156,6 @@ def generate_html_report(session: dict[str, Any]) -> str:
     </body>
     </html>
     """
-    template = Template(template_str)
+    env = Environment(autoescape=select_autoescape(['html', 'xml']))
+    template = env.from_string(template_str)
     return template.render(session=session)

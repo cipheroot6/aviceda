@@ -11,7 +11,7 @@ export default function UploadPage() {
   const [file, setFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  const [success, setSuccess] = useState<string | null>(null);
   const router = useRouter();
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -41,7 +41,7 @@ export default function UploadPage() {
 
   const validateAndSetFile = (selectedFile: File) => {
     setError(null);
-    setSuccess(false);
+    setSuccess(null);
     if (!selectedFile.name.endsWith(".pcap") && !selectedFile.name.endsWith(".pcapng")) {
       setError("Please upload a valid .pcap or .pcapng file.");
       setFile(null);
@@ -69,11 +69,18 @@ export default function UploadPage() {
         throw new Error("Failed to upload PCAP file.");
       }
 
-      setSuccess(true);
-      // Wait a moment and then redirect to live feed or sessions view
+      const data = await response.json();
+      
+      if (data.session_ids && data.session_ids.length > 0) {
+        sessionStorage.setItem("latest_upload_sessions", JSON.stringify(data.session_ids));
+      }
+
+      setSuccess(`Parsed ${data.sessions || 0} sessions and ${data.flows || 0} flows. Redirecting to Analytics...`);
+      
+      // Wait a moment and then redirect to stats view
       setTimeout(() => {
-        router.push("/");
-      }, 1500);
+        router.push("/stats");
+      }, 2500);
 
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -93,8 +100,9 @@ export default function UploadPage() {
         <p className="text-muted-foreground">Upload a packet capture file for static analysis.</p>
       </div>
 
-      <div className="max-w-2xl mt-8">
-        <Card className="bg-card">
+      <div className="flex-1 flex items-center justify-center mt-8">
+        <div className="w-full max-w-2xl">
+          <Card className="bg-card">
           <CardHeader>
             <CardTitle>File Upload</CardTitle>
             <CardDescription>Drag and drop a .pcap file here, or click to select.</CardDescription>
@@ -142,7 +150,7 @@ export default function UploadPage() {
             {success && (
               <div className="flex items-center gap-2 mt-4 p-3 rounded-md bg-safe/10 text-safe text-sm">
                 <CheckCircle2 className="h-4 w-4" />
-                Upload and parsing complete! Redirecting...
+                {success}
               </div>
             )}
 
@@ -167,8 +175,9 @@ export default function UploadPage() {
                 )}
               </button>
             </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   );
