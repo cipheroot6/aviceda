@@ -17,6 +17,7 @@ import numpy as np
 
 from .features_a import extract_ike_features
 from .features_b import extract_esp_features
+from .features_c import extract_cipher_features
 
 try:
     import onnxruntime as ort
@@ -91,8 +92,25 @@ def infer_b(flow: dict[str, Any]) -> dict[str, Any]:
     features_list = extract_esp_features(flow)
     features = np.array(features_list, dtype=np.float32)
     input_name = sess.get_inputs()[0].name
-    output = sess.run(None, {input_name: features.reshape(1, -1)})[0]
-    probs = np.asarray(output).reshape(-1)
+    
+    # XGBoost ONNX model (without zipmap) returns:
+    # [0] -> label array (e.g. [2])
+    # [1] -> probabilities tensor array (e.g. [[0.1, 0.0, 0.8, ...]])
+    outputs = sess.run(None, {input_name: features.reshape(1, -1)})
+    
+    # If the model has 2 outputs (typical for XGBoost), grab the probabilities at index 1
+    # If it has 1 output (maybe another CNN architecture in the future), grab index 0
+    probs_idx = 1 if len(outputs) > 1 else 0
+    raw_probs = outputs[probs_idx]
+    
+    if isinstance(raw_probs, list) and isinstance(raw_probs[0], dict):
+        # ZipMap output format: list of dicts (one per batch item)
+        prob_dict = raw_probs[0]
+        probs = np.array([prob_dict.get(i, prob_dict.get(str(i), 0.0)) for i in range(len(TRAFFIC_CLASSES))])
+    else:
+        # Standard tensor array format
+        probs = np.asarray(raw_probs).reshape(-1)
+    
     label_idx = int(np.argmax(probs))
     return {
         "traffic_type": TRAFFIC_CLASSES[label_idx] if label_idx < len(TRAFFIC_CLASSES) else "WebBrowsing",
@@ -119,31 +137,27 @@ def infer_c(flow: dict[str, Any]) -> dict[str, Any]:
             "confidence": 0.5,
         }
 
-    features = _features_c(flow)
+    features = np.array(extract_cipher_features(flow), dtype=np.float32)
     input_name = sess.get_inputs()[0].name
-    output = sess.run(None, {input_name: features.reshape(1, -1).astype(np.float32)})[0]
-    probs = np.asarray(output).reshape(-1)
-    label_idx = int(np.argmax(probs))
+    
+    # Logistic Regression ONNX output
+    # outputs[0] is labels, outputs[1] is probabilities dict
+    outputs = sess.run(None, {input_name: features.reshape(1, -1)})
+    
+    probs_idx = 1 if len(outputs) > 1 else 0
+    raw_probs = outputs[probs_idx]
+    
     modes = ("AES-GCM", "AES-CBC", "ChaCha20-Poly1305", "3DES-CBC")
+    
+    if isinstance(raw_probs, list) and isinstance(raw_probs[0], dict):
+        prob_dict = raw_probs[0]
+        probs = np.array([prob_dict.get(i, prob_dict.get(str(i), 0.0)) for i in range(len(modes))])
+    else:
+        probs = np.asarray(raw_probs).reshape(-1)
+        
+    label_idx = int(np.argmax(probs))
     return {
         "likely_cipher_mode": modes[label_idx] if label_idx < len(modes) else "AES-GCM",
         "likely_key_length_class": "256-bit",  # Model C could output a tuple, simplifying here
         "confidence": float(probs[label_idx]),
     }
-
-
-def _features_c(flow: dict[str, Any]) -> np.ndarray:
-    """Build a 10-dim feature vector from a flow dict (plan_rust.md §4.5)."""
-    # Uses a subset of the ESP flow features (e.g. packet sizes, inter-arrival times)
-    # similar to Model B but specifically tailored for cipher block size inference.
-    features = np.zeros(10, dtype=np.float32)
-    sizes = flow.get("pkt_sizes", []) or []
-    if sizes:
-        arr = np.asarray(sizes, dtype=np.float32)
-        features[0] = float(arr.mean()) / 1500.0
-        features[1] = float(arr.std()) / 1500.0
-        # Placeholder heuristics for block size alignment (16-byte blocks)
-        features[2] = float(sum(1 for s in sizes if s % 16 == 0)) / len(sizes)
-        features[3] = float(arr.min()) / 1500.0
-        features[4] = float(arr.max()) / 1500.0
-    return features

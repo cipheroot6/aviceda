@@ -1,0 +1,13 @@
+{
+  "id": "cipheroot/vpn-analyzer-ml-training-v2",
+  "title": "VPN Analyzer ML Training V2",
+  "code_file": "kaggle_training.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": ["cipheroot/vpn-analyzer-dataset"],
+  "competition_sources": [],
+  "kernel_sources": []
+}

@@ -21,7 +21,11 @@ vpn_parser/target/
 *.sock
 
 # ML artifacts (regenerated)
-backend/ml/model.onnx
+backend/ml/*.onnx.data
+
+# Scratch files
+all_objects.txt
+big_objects.txt
 
 # OS
 .DS_Store
@@ -57,6 +61,7 @@ ai_*.md
 
 # Local Tools
 .omo/
+.playwright-mcp/
 
 # Datasets
 dataset/esp_traffic/raw_pcaps/
