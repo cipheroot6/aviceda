@@ -33,17 +33,23 @@ pub struct SessionEvent {
     pub exchange_type_name: String,
     pub initiator_spi: String,
     pub responder_spi: String,
-    pub sa_lifetime_seconds: u32,
+    pub sa_lifetime_seconds: Option<u32>,
     pub notify_payloads: Vec<String>,
     pub vendor_ids: Vec<String>,
     pub auth_method: String,
-    pub pfs_enabled: bool,
+    pub pfs_enabled: Option<bool>,
     pub vpn_mode: String,
     pub aggressive_mode: bool,
     pub nat_traversal: bool,
     pub retransmit_count: u32,
     pub packet_deltas_ms: Vec<f64>,
     pub proposals: Vec<ProposalInternal>,
+    pub child_sa_lifetime_seconds: Option<u32>,
+    pub esp_anti_replay_disabled: Option<bool>,
+    pub is_gateway_to_gateway: Option<bool>,
+    pub id_payload: Option<String>,
+    pub rfc4301_compliant_selectors: Option<bool>,
+    pub fragmentation_negotiated: Option<bool>,
 }
 
 /// A completed ESP/AH flow (plain Rust data, converted to pyclass in lib.rs).
@@ -56,10 +62,7 @@ pub struct FlowEvent {
 /// Key correlating IKE messages into a session.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct SessionKey {
-    src_ip: String,
-    dst_ip: String,
     initiator_spi: String,
-    responder_spi: String,
 }
 
 /// Accumulated state for one IKE session.
@@ -68,51 +71,67 @@ struct SessionState {
     key: SessionKey,
     session_id: String,
     timestamp: String,
+    src_ip: String,
+    dst_ip: String,
     ip_version: u8,
     ike_version: u8,
     exchange_type: u8,
     exchange_type_name: String,
     initiator_spi: String,
-    responder_spi: String,
-    sa_lifetime_seconds: u32,
-    notify_payloads: Vec<String>,
-    vendor_ids: Vec<String>,
-    auth_method: String,
-    pfs_enabled: bool,
-    vpn_mode: String,
-    aggressive_mode: bool,
-    nat_traversal: bool,
-    retransmit_count: u32,
-    packet_deltas_ms: Vec<f64>,
-    proposals: Vec<ProposalInternal>,
-    last_ts: f64,
-    last_message_id: u32,
-    last_message_ts: f64,
+    pub responder_spi: String,
+    pub sa_lifetime_seconds: Option<u32>,
+    pub notify_payloads: Vec<String>,
+    pub vendor_ids: Vec<String>,
+    pub auth_method: String,
+    pub pfs_enabled: Option<bool>,
+    pub vpn_mode: String,
+    pub aggressive_mode: bool,
+    pub nat_traversal: bool,
+    pub retransmit_count: u32,
+    pub packet_deltas_ms: Vec<f64>,
+    pub proposals: Vec<ProposalInternal>,
+    pub child_sa_lifetime_seconds: Option<u32>,
+    pub esp_anti_replay_disabled: Option<bool>,
+    pub is_gateway_to_gateway: Option<bool>,
+    pub id_payload: Option<String>,
+    pub rfc4301_compliant_selectors: Option<bool>,
+    pub fragmentation_negotiated: Option<bool>,
+    pub last_ts: f64,
+    pub last_message_id: u32,
+    pub last_message_ts: f64,
 }
 
 impl SessionState {
-    fn new(key: SessionKey, header: &IKEHeader, ip_version: u8, ts: f64) -> Self {
+    fn new(key: SessionKey, header: &IKEHeader, ip_version: u8, ts: f64, src_ip: String, dst_ip: String) -> Self {
         SessionState {
             session_id: Uuid::new_v4().to_string(),
             timestamp: iso_now(),
             key,
+            src_ip,
+            dst_ip,
             ip_version,
             ike_version: header.ike_version(),
             exchange_type: header.exchange_type,
             exchange_type_name: exchange_type_name(header.ike_version(), header.exchange_type).to_string(),
             initiator_spi: header.initiator_spi.clone(),
             responder_spi: header.responder_spi.clone(),
-            sa_lifetime_seconds: 0,
+            sa_lifetime_seconds: None,
             notify_payloads: Vec::new(),
             vendor_ids: Vec::new(),
             auth_method: String::new(),
-            pfs_enabled: false,
+            pfs_enabled: None,
             vpn_mode: "TUNNEL".to_string(),
             aggressive_mode: header.ike_version() == 1 && header.exchange_type == EXCH_V1_AGGRESSIVE,
             nat_traversal: false,
             retransmit_count: 0,
             packet_deltas_ms: Vec::new(),
             proposals: Vec::new(),
+            child_sa_lifetime_seconds: None,
+            esp_anti_replay_disabled: None,
+            is_gateway_to_gateway: None,
+            id_payload: None,
+            rfc4301_compliant_selectors: None,
+            fragmentation_negotiated: if header.ike_version() == 2 { Some(false) } else { None },
             last_ts: ts,
             last_message_id: header.message_id,
             last_message_ts: ts,
@@ -123,8 +142,8 @@ impl SessionState {
         SessionEvent {
             session_id: self.session_id.clone(),
             timestamp: self.timestamp.clone(),
-            src_ip: self.key.src_ip.clone(),
-            dst_ip: self.key.dst_ip.clone(),
+            src_ip: self.src_ip.clone(),
+            dst_ip: self.dst_ip.clone(),
             ip_version: self.ip_version,
             ike_version: self.ike_version,
             exchange_type: self.exchange_type,
@@ -142,6 +161,12 @@ impl SessionState {
             retransmit_count: self.retransmit_count,
             packet_deltas_ms: self.packet_deltas_ms.clone(),
             proposals: self.proposals.clone(),
+            child_sa_lifetime_seconds: self.child_sa_lifetime_seconds,
+            esp_anti_replay_disabled: self.esp_anti_replay_disabled,
+            is_gateway_to_gateway: self.is_gateway_to_gateway,
+            id_payload: self.id_payload.clone(),
+            rfc4301_compliant_selectors: self.rfc4301_compliant_selectors,
+            fragmentation_negotiated: self.fragmentation_negotiated,
         }
     }
 }
@@ -269,10 +294,7 @@ impl CaptureProcessor {
         };
 
         let key = SessionKey {
-            src_ip: src.clone(),
-            dst_ip: dst.clone(),
             initiator_spi: header.initiator_spi.clone(),
-            responder_spi: header.responder_spi.clone(),
         };
 
         // Layer 2/3 fields to be recorded into the session state.
@@ -287,14 +309,13 @@ impl CaptureProcessor {
             let mut entry = self.sessions.entry(key.clone()).or_insert_with(|| {
                 SessionState::new(
                     SessionKey {
-                        src_ip: src.clone(),
-                        dst_ip: dst.clone(),
                         initiator_spi: header.initiator_spi.clone(),
-                        responder_spi: header.responder_spi.clone(),
                     },
                     &header,
                     ip_version,
                     ts,
+                    src.clone(),
+                    dst.clone(),
                 )
             });
             let state = entry.value_mut();
@@ -333,7 +354,17 @@ impl CaptureProcessor {
                             state.proposals = res.proposals;
                         }
                         if let Some(lifetime) = res.sa_lifetime_seconds {
-                            state.sa_lifetime_seconds = lifetime;
+                            if exchange == 36 {
+                                state.child_sa_lifetime_seconds = Some(lifetime);
+                            } else {
+                                state.sa_lifetime_seconds = Some(lifetime);
+                            }
+                        }
+                        if res.id_payload.is_some() {
+                            state.id_payload = res.id_payload.clone();
+                        }
+                        if res.has_fragmentation {
+                            state.fragmentation_negotiated = Some(true);
                         }
                         if !res.notify_payloads.is_empty() {
                             state.notify_payloads = res.notify_payloads;
@@ -346,10 +377,10 @@ impl CaptureProcessor {
                         }
                         // PFS: CREATE_CHILD_SA with a DH transform in proposals.
                         if exchange == 36 {
-                            state.pfs_enabled = state
+                            state.pfs_enabled = Some(state
                                 .proposals
                                 .iter()
-                                .any(|p| p.transforms.iter().any(|t| t.transform_type == "DH"));
+                                .any(|p| p.transforms.iter().any(|t| t.transform_type == "DH")));
                         }
                     }
                 }

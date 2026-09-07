@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useRouter } from "next/navigation";
 import {
   Table,
   TableBody,
@@ -34,9 +35,8 @@ function getRiskDetails(score: number) {
   if (score >= 0.7) return { label: "CRITICAL", variant: "critical" as const, Icon: ShieldAlert };
   if (score >= 0.35) return { label: "WARN", variant: "warn" as const, Icon: Shield };
   return { label: "SAFE", variant: "safe" as const, Icon: ShieldCheck };
-}
-
 export function SessionTable({ sessions, className }: SessionTableProps) {
+  const router = useRouter();
   return (
     <div className={cn("rounded-md border border-border/50 bg-card overflow-hidden", className)}>
       <Table>
@@ -61,7 +61,11 @@ export function SessionTable({ sessions, className }: SessionTableProps) {
             sessions.map((session) => {
               const { label, variant, Icon } = getRiskDetails(session.risk_score);
               return (
-                <TableRow key={session.session_id} className="cursor-pointer hover:bg-muted/30 group">
+                <TableRow 
+                  key={session.session_id} 
+                  className="cursor-pointer hover:bg-muted/30 group"
+                  onClick={() => router.push(`/report/${session.session_id}`)}
+                >
                   <TableCell>
                     <div className="flex items-center gap-2">
                       <Icon className={cn("h-4 w-4", {

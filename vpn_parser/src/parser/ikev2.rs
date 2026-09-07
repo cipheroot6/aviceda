@@ -49,6 +49,7 @@ pub struct V2WalkResult {
     pub notify_payloads: Vec<String>,
     pub vendor_ids: Vec<String>,
     pub sa_lifetime_seconds: Option<u32>,
+    pub id_payload: Option<String>,
     pub has_identity: bool,
     pub has_fragmentation: bool,
     pub has_nat_t_vendor: bool,
@@ -237,11 +238,19 @@ pub fn walk_v2_payloads(
                         result.sa_lifetime_seconds =
                             Some(u32::from_be_bytes([data[0], data[1], data[2], data[3]]));
                     }
+                    if ntype == 16430 { // IKEV2_FRAGMENTATION_SUPPORTED
+                        result.has_fragmentation = true;
+                    }
                     result.notify_payloads.push(format!("notify:{}", ntype));
                 }
             }
             PAYLOAD_ID_INIT | PAYLOAD_ID_RESP => {
                 result.has_identity = true;
+                if payload_body.len() > 4 {
+                    if let Ok(id_str) = std::str::from_utf8(&payload_body[4..]) {
+                        result.id_payload = Some(id_str.to_string());
+                    }
+                }
             }
             PAYLOAD_VENDOR_ID => {
                 let hex_str = hex::encode(payload_body);

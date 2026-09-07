@@ -113,13 +113,13 @@ def r08_dh_group_5(session: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def r09_missing_pfs(session: dict[str, Any]) -> dict[str, Any] | None:
-    if not session.get("pfs_enabled"):
+    if session.get("pfs_enabled") is False:
         return _hit("R09", "MEDIUM", "Missing PFS in Phase 2 / CREATE_CHILD_SA", "pfs_enabled=False", "NIST SP 800-77 rev1", "Enable Perfect Forward Secrecy")
     return None
 
 
 def r10_psk_without_pfs(session: dict[str, Any]) -> dict[str, Any] | None:
-    if session.get("auth_method") in ("PSK", "Pre-Shared Key") and not session.get("pfs_enabled"):
+    if session.get("auth_method") in ("PSK", "Pre-Shared Key") and session.get("pfs_enabled") is False:
         return _hit("R10", "HIGH", "PSK authentication without PFS", "auth_method=PSK, pfs_enabled=False", "Key compromise propagation", "Enable PFS with PSK auth")
     return None
 

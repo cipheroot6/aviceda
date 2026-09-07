@@ -22,6 +22,23 @@ export default function Home() {
   const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
+    // Fetch initial sessions
+    const fetchInitial = async () => {
+      try {
+        const res = await fetch("http://localhost:8000/sessions?limit=50");
+        const data = await res.json();
+        if (data.items) {
+          setSessions(data.items);
+          if (data.items.length > 0) {
+            setOverallRisk(data.items[0].risk_score || 0);
+          }
+        }
+      } catch (err) {
+        console.error("Failed to fetch initial sessions", err);
+      }
+    };
+    fetchInitial();
+
     // Connect to WebSocket
     const connectWs = () => {
       const ws = new WebSocket("ws://localhost:8000/ws/stream");
@@ -48,6 +65,23 @@ export default function Home() {
                 ...prev
               ].slice(0, 10));
             }
+          } else if (data.event === "flow_update") {
+            setSessions((prev) => 
+              prev.map((session) => {
+                const isMatch = 
+                  (session.src_ip === data.src_ip && session.dst_ip === data.dst_ip) ||
+                  (session.src_ip === data.dst_ip && session.dst_ip === data.src_ip);
+                
+                if (isMatch) {
+                  return {
+                    ...session,
+                    traffic_type: data.traffic_type,
+                    traffic_confidence: data.confidence
+                  };
+                }
+                return session;
+              })
+            );
           }
         } catch (err) {
           console.error("Failed to parse WS message", err);

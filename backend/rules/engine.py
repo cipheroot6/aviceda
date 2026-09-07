@@ -37,10 +37,11 @@ def evaluate(session: dict[str, Any]) -> dict[str, Any]:
     rule_score = 0.0
     if rule_hits:
         max_severity = max(rule_hits, key=lambda h: SEVERITY_WEIGHTS.get(h["severity"], 0.0))["severity"]
-        # Weighted severity sum, normalized to [0, 1] by the number of rules.
+        # We want the score to quickly approach 1.0 with severe hits. 
+        # A single CRITICAL hit (weight 1.0) should yield a rule_score of 1.0.
         rule_score = min(
             1.0,
-            sum(SEVERITY_WEIGHTS.get(h["severity"], 0.0) for h in rule_hits) / len(RULES),
+            sum(SEVERITY_WEIGHTS.get(h["severity"], 0.0) for h in rule_hits)
         )
 
     return {

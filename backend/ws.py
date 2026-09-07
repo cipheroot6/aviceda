@@ -65,6 +65,7 @@ async def broadcast_session_update(session: dict[str, Any]) -> None:
             "exchange_type_name": session.get("exchange_type_name"),
             "vpn_mode": session.get("vpn_mode"),
             "src_ip": session.get("src_ip"),
+            "dst_ip": session.get("dst_ip"),
             "top_alert": session.get("top_alert"),
             "traffic_type": session.get("traffic_type"),
             "traffic_confidence": session.get("traffic_confidence"),

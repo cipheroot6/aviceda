@@ -14,8 +14,8 @@ import tempfile
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import Response, HTMLResponse
+from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect, Request
+from fastapi.responses import Response, HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -81,6 +81,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    logging.exception(f"Unhandled error on {request.method} {request.url}")
+    return JSONResponse(
+        status_code=500,
+        content={"error": "Internal server error", "detail": str(exc)},
+    )
+
 
 # ---------------------------------------------------------------------------
 # Processing pipeline
@@ -132,13 +140,17 @@ async def process_session(session_obj: Any) -> dict[str, Any]:
 
 
 async def process_flow(flow_obj: Any) -> dict[str, Any]:
-    """Run Model B -> store -> broadcast for one ESP flow."""
+    """Run Model B & C -> store -> update session risk -> broadcast for one ESP flow."""
     flow = flow_obj.to_dict() if hasattr(flow_obj, "to_dict") else dict(flow_obj)
 
     model_b = await asyncio.to_thread(infer.infer_b, flow)
     flow["traffic_type"] = model_b["traffic_type"]
     flow["confidence"] = model_b["confidence"]
     flow["distribution"] = model_b["distribution"]
+
+    model_c = await asyncio.to_thread(infer.infer_c, flow)
+    flow["cipher_mode"] = model_c.get("likely_cipher_mode", "Unknown")
+    flow["cipher_confidence"] = model_c.get("confidence", 0.0)
 
     await db.insert_flow(flow)
     await db.insert_ml_result(
@@ -150,6 +162,54 @@ async def process_flow(flow_obj: Any) -> dict[str, Any]:
         label=model_b["traffic_type"],
         detail=model_b["distribution"],
     )
+    await db.insert_ml_result(
+        session_id=None,
+        flow_id=flow["flow_id"],
+        model="C",
+        score=None,
+        confidence=model_c.get("confidence", 0.0),
+        label=model_c.get("likely_cipher_mode", "Unknown"),
+        detail=None,
+    )
+
+    # Link back to Session and update Risk
+    session = await db.get_latest_session_by_ips(flow["src_ip"], flow["dst_ip"])
+    if session:
+        # Fetch Model A confidence to properly calculate ai_confidence
+        model_a_result = await db.get_ml_result(session["session_id"], "A")
+        model_a_conf = model_a_result["confidence"] if model_a_result and model_a_result["confidence"] else 0.5
+        
+        # Re-aggregate risk
+        risk = aggregate(
+            rule_score=session.get("rule_score", 0.0),
+            ike_anomaly=session.get("ike_anomaly", 0.0),
+            traffic_type=flow["traffic_type"],
+            model_a_confidence=model_a_conf,
+            model_b_confidence=flow["confidence"],
+        )
+        
+        await db.update_session_risk(
+            session_id=session["session_id"],
+            risk_score=risk.risk_score,
+            verdict=risk.verdict,
+            ai_confidence=risk.ai_confidence,
+            esp_penalty=risk.esp_penalty,
+            traffic_type=flow["traffic_type"],
+            traffic_confidence=flow["confidence"]
+        )
+        
+        # Broadcast updated session
+        updated_session = dict(session)
+        updated_session.update({
+            "risk_score": risk.risk_score,
+            "verdict": risk.verdict,
+            "ai_confidence": risk.ai_confidence,
+            "esp_penalty": risk.esp_penalty,
+            "traffic_type": flow["traffic_type"],
+            "traffic_confidence": flow["confidence"],
+        })
+        await ws.broadcast_session_update(updated_session)
+
     await ws.broadcast_flow_update(flow)
     return flow
 
@@ -185,7 +245,10 @@ async def upload_pcap(file: UploadFile = File(...)) -> dict[str, Any]:
 
     # parse_pcap is synchronous Rust — MUST run in a thread to avoid blocking
     # the event loop.
-    sessions, flows = await asyncio.to_thread(vpn_parser.parse_pcap, path)
+    try:
+        sessions, flows = await asyncio.to_thread(vpn_parser.parse_pcap, path)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to parse pcap file: {e}")
 
     processed_sessions = [await process_session(s) for s in sessions]
     processed_flows = [await process_flow(f) for f in flows]

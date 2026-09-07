@@ -117,6 +117,29 @@ async def insert_rule_hits(session_id: str, rule_hits: list[dict[str, Any]]) -> 
         await db.commit()
 
 
+async def update_session_risk(session_id: str, risk_score: float, verdict: str, ai_confidence: float, esp_penalty: float, traffic_type: str, traffic_confidence: float) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            """UPDATE sessions 
+               SET risk_score = ?, verdict = ?, ai_confidence = ?, esp_penalty = ?, traffic_type = ?, traffic_confidence = ?
+               WHERE session_id = ?""",
+            (risk_score, verdict, ai_confidence, esp_penalty, traffic_type, traffic_confidence, session_id)
+        )
+        await db.commit()
+
+async def get_latest_session_by_ips(src_ip: str, dst_ip: str) -> dict[str, Any] | None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cursor = await db.execute(
+            """SELECT * FROM sessions 
+               WHERE (src_ip = ? AND dst_ip = ?) OR (src_ip = ? AND dst_ip = ?)
+               ORDER BY timestamp DESC LIMIT 1""",
+            (src_ip, dst_ip, dst_ip, src_ip)
+        )
+        row = await cursor.fetchone()
+        return dict(row) if row else None
+
+
 async def get_recent_rule_hits(limit: int = 5000) -> list[dict[str, Any]]:
     """Return the most recent rule hits across all sessions."""
     async with aiosqlite.connect(DB_PATH) as db:
@@ -150,6 +173,15 @@ async def insert_ml_result(
         )
         await db.commit()
 
+async def get_ml_result(session_id: str, model: str) -> dict[str, Any] | None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cursor = await db.execute(
+            "SELECT * FROM ml_results WHERE session_id = ? AND model = ? ORDER BY id DESC LIMIT 1",
+            (session_id, model)
+        )
+        row = await cursor.fetchone()
+        return dict(row) if row else None
 
 async def list_sessions(limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
     """Return paginated session rows (most recent first)."""

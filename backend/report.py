@@ -156,6 +156,6 @@ def generate_html_report(session: dict[str, Any]) -> str:
     </body>
     </html>
     """
-    env = Environment(autoescape=select_autoescape(['html', 'xml']))
+    env = Environment(autoescape=select_autoescape(['html', 'xml'], default_for_string=True))
     template = env.from_string(template_str)
     return template.render(session=session)

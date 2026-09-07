@@ -38,7 +38,7 @@ pub struct IKESession {
     #[pyo3(get)]
     pub responder_spi: String,
     #[pyo3(get)]
-    pub sa_lifetime_seconds: u32,
+    pub sa_lifetime_seconds: Option<u32>,
     #[pyo3(get)]
     pub notify_payloads: Vec<String>,
     #[pyo3(get)]
@@ -46,7 +46,7 @@ pub struct IKESession {
     #[pyo3(get)]
     pub auth_method: String,
     #[pyo3(get)]
-    pub pfs_enabled: bool,
+    pub pfs_enabled: Option<bool>,
     #[pyo3(get)]
     pub vpn_mode: String,
     #[pyo3(get)]
@@ -59,6 +59,18 @@ pub struct IKESession {
     pub packet_deltas_ms: Vec<f64>,
     #[pyo3(get)]
     pub ip_version_str: String,
+    #[pyo3(get)]
+    pub child_sa_lifetime_seconds: Option<u32>,
+    #[pyo3(get)]
+    pub esp_anti_replay_disabled: Option<bool>,
+    #[pyo3(get)]
+    pub is_gateway_to_gateway: Option<bool>,
+    #[pyo3(get)]
+    pub id_payload: Option<String>,
+    #[pyo3(get)]
+    pub rfc4301_compliant_selectors: Option<bool>,
+    #[pyo3(get)]
+    pub fragmentation_negotiated: Option<bool>,
 }
 
 #[pymethods]
@@ -111,6 +123,12 @@ impl IKESession {
         d.set_item("vendor_ids", &self.vendor_ids)?;
         d.set_item("packet_deltas_ms", &self.packet_deltas_ms)?;
         d.set_item("ip_version_str", &self.ip_version_str)?;
+        d.set_item("child_sa_lifetime_seconds", self.child_sa_lifetime_seconds)?;
+        d.set_item("esp_anti_replay_disabled", self.esp_anti_replay_disabled)?;
+        d.set_item("is_gateway_to_gateway", self.is_gateway_to_gateway)?;
+        d.set_item("id_payload", &self.id_payload)?;
+        d.set_item("rfc4301_compliant_selectors", self.rfc4301_compliant_selectors)?;
+        d.set_item("fragmentation_negotiated", self.fragmentation_negotiated)?;
         Ok(d.into())
     }
 }
@@ -201,6 +219,12 @@ pub fn session_to_py(py: Python<'_>, ev: &SessionEvent) -> PyResult<Py<IKESessio
             retransmit_count: ev.retransmit_count,
             packet_deltas_ms: ev.packet_deltas_ms.clone(),
             ip_version_str: if ev.ip_version == 6 { "IPv6".to_string() } else { "IPv4".to_string() },
+            child_sa_lifetime_seconds: ev.child_sa_lifetime_seconds,
+            esp_anti_replay_disabled: ev.esp_anti_replay_disabled,
+            is_gateway_to_gateway: ev.is_gateway_to_gateway,
+            id_payload: ev.id_payload.clone(),
+            rfc4301_compliant_selectors: ev.rfc4301_compliant_selectors,
+            fragmentation_negotiated: ev.fragmentation_negotiated,
         },
     )
 }

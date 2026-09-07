@@ -7,13 +7,15 @@ import {
   ShieldAlert, 
   Upload, 
   BarChart3, 
-  Radio
+  Radio,
+  FileText
 } from "lucide-react";
 
 const navigation = [
   { name: "Live Feed", href: "/", icon: Radio },
   { name: "Stats", href: "/stats", icon: BarChart3 },
   { name: "Threat Matrix", href: "/threat-matrix", icon: ShieldAlert },
+  { name: "Reports", href: "/report", icon: FileText },
   { name: "Upload PCAP", href: "/upload", icon: Upload },
 ];
 
