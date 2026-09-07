@@ -45,6 +45,19 @@ Standard Python sniffers drop packets under load due to the GIL and GC pauses. T
 
 ---
 
+## 🔒 Recent Architectural & Security Improvements
+
+- **Mathematical Risk Scoring Fixed:** Addressed a critical flaw in the deterministic rule engine where severe findings were diluted by the total rule count. `CRITICAL` flags now immediately max out the engine's contribution to the fused risk score.
+- **XSS Vulnerabilities Closed:** Jinja2 templates used for the HTML PDF generation lacked strict string auto-escaping. This was patched (`default_for_string=True`) to prevent malicious payload injections via unencrypted ID payloads.
+- **Deeper Protocol Extraction:** The Rust parser now successfully extracts and routes Child SA Lifetimes, Identity Strings (FQDNs/Emails), and IKEv2 Fragmentation capabilities directly into the rule engine for enhanced evaluation.
+- **Dynamic ML Fusion:** ESP Flow data dynamically updates parent IKE sessions in real time via Model B and Model C, accurately correlating encrypted traffic patterns with their source handshakes.
+- **Centralized Error Handling:** 
+  - **Backend:** A global FastAPI exception handler traps and sanitizes runtime crashes or malformed `.pcap` files.
+  - **Frontend:** Next.js React Error Boundaries (`error.tsx`, `global-error.tsx`, `not-found.tsx`) prevent UI crashes and provide graceful fallback states.
+  - **Parser:** The `vpn_parser` maintains a strict zero-panic policy, bubbling up malformed packet errors gracefully via `nom` without killing the host server.
+
+---
+
 ## 🚀 Quick Start (Development)
 
 The repository is currently configured for local development.
@@ -117,58 +130,44 @@ vpn-analyser/
 │
 ├── backend/                             ← Python 3.11+
 │   ├── main.py                          ← FastAPI; asyncio.to_thread for parse_pcap
-│   ├── aggregator.py
-│   ├── metadata.py
-│   ├── threat_matrix.py
+│   ├── aggregator.py                    ← Risk fusion logic (Rules + ML)
+│   ├── ws.py                            ← WebSocket broadcasting manager
+│   ├── report.py                        ← PDF and HTML (Jinja2) report generation
 │   ├── rules/
-│   │   ├── engine.py                    ← R15 uses delta-based seq check
-│   │   └── ruleset.py                   ← 22 rules + remediation
+│   │   ├── engine.py                    ← Deterministic rule engine evaluation
+│   │   ├── ruleset.py                   ← 22 rules + remediation logic
+│   │   ├── threat_matrix.py             ← MITRE ATT&CK mapping
+│   │   └── metadata_exposure.py         ← Analysis for ID payload leaks
 │   ├── ml/
-│   │   ├── features_a.py                ← IKESession → 28-dim (shared with generator)
-│   │   ├── features_b.py                ← ESPFlow → 16-dim (np.fft.rfft, no scipy)
-│   │   ├── infer_a.py
-│   │   ├── infer_b.py
-│   │   ├── infer_c.py
-│   │   ├── model_a.onnx
-│   │   ├── model_b.onnx                 ← XGBoost native ONNX export
-│   │   └── model_c.onnx                 ← skl2onnx (cuttable)
-│   ├── report/
-│   │   ├── generator.py
-│   │   ├── executive.py
-│   │   ├── technical.py
-│   │   ├── html_report.py
-│   │   └── templates/
+│   │   ├── features_a.py                ← IKESession feature extraction
+│   │   ├── features_b.py                ← ESPFlow feature extraction
+│   │   ├── features_c.py                ← Cipher suite inference features
+│   │   ├── infer.py                     ← ONNX inference logic (Models A, B, C)
+│   │   ├── model_a.onnx                 ← 1D CNN anomaly model
+│   │   ├── model_b.onnx                 ← XGBoost traffic classifier
+│   │   └── model_c.onnx                 ← Logistic regression cipher inference
 │   └── db/
-│       ├── sessions.py
+│       ├── sessions.py                  ← aiosqlite CRUD operations
 │       └── schema.sql                   ← PRAGMA journal_mode=WAL; first line
 │
-├── dashboard/                           ← Next.js 15 + Tailwind CSS v3 + shadcn/ui
+├── dashboard/                           ← Next.js 16 App Router + Tailwind v4
 │   ├── app/
-│   │   ├── page.tsx
-│   │   ├── session/[id]/page.tsx
-│   │   ├── flow/[id]/page.tsx
-│   │   ├── upload/page.tsx
-│   │   ├── stats/page.tsx
-│   │   ├── threat-matrix/page.tsx
-│   │   ├── report/[id]/page.tsx
-│   │   └── metadata/page.tsx
-│   ├── components/
-│   │   ├── SessionTable.tsx
-│   │   ├── AlertFeed.tsx
-│   │   ├── RiskGauge.tsx
-│   │   ├── IKETrace.tsx
-│   │   ├── CipherHeatmap.tsx
-│   │   ├── ThreatMatrix.tsx
-│   │   ├── TrafficTypePie.tsx
-│   │   └── MetadataPanel.tsx
-│   └── hooks/
-│       └── useWebSocket.ts
+│   │   ├── page.tsx                     ← Live feed with WebSockets
+│   │   ├── error.tsx                    ← Global React error boundary
+│   │   ├── global-error.tsx             ← Root layout error boundary
+│   │   ├── not-found.tsx                ← Centralized 404 handler
+│   │   ├── report/[id]/page.tsx         ← react-pdf viewer
+│   │   └── ...                          
+│   └── components/
+│       ├── SessionTable.tsx
+│       ├── RiskGauge.tsx
+│       └── ...
 │
 ├── scripts/
-│   ├── setup-netns.sh                   ← IPv6 forwarding sysctl included
-│   ├── gen-traffic.sh
-│   ├── gen_training_data.py             ← IKESession dicts → features_a.py → CSV
-│   └── gen_esp_features.py
+│   ├── setup-netns.sh                   ← Lab setup scripts
+│   ├── start.sh                         ← One-shot demo starter
+│   ├── gen-testdata-pcaps.py            ← Standard library pcap generator
+│   └── ...
 │
 ├── dataset/
 │   ├── ike_anomaly/
