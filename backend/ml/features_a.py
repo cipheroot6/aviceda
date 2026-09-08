@@ -88,16 +88,16 @@ def extract_ike_features(session: dict) -> list[float]:
         min(payload_count / 20.0, 1.0),                  # 10
         1.0 if session.get("aggressive_mode", False) else 0.0, # 11
         1.0 if session.get("nat_traversal", False) else 0.0,   # 12
-        1.0 if session.get("fragmentation", False) else 0.0,   # 13
+        1.0 if session.get("fragmentation_negotiated", False) else 0.0,   # 13
         min(session.get("retransmit_count", 0) / 10.0, 1.0),   # 14
         pd_1, pd_2, pd_3, pd_4,                          # 15-18
         0.5, # payload_len_norm (heuristic approx)       # 19
         min_proposal_score,                              # 20
         1.0 if session.get("pfs_enabled", False) else 0.0, # 21
         min(am_val / 15.0, 1.0),                         # 22
-        min(session.get("sa_lifetime_seconds", 86400) / 86400.0, 1.0), # 23
+        min((session.get("sa_lifetime_seconds") if session.get("sa_lifetime_seconds") is not None else 86400) / 86400.0, 1.0), # 23
         1.0 if num_vendor_ids > 0 else 0.0,              # 24
-        1.0 if session.get("has_identity", True) else 0.0, # 25
+        1.0 if session.get("id_payload") else 0.0, # 25
         1.0 if vpn_mode == "TUNNEL" else 0.0,            # 26
         1.0 if session.get("ip_version", 4) == 6 else 0.0, # 27
         min(num_notify / 10.0, 1.0)                      # 28

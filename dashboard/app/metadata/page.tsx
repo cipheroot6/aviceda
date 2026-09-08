@@ -121,7 +121,48 @@ export default function MetadataPage() {
         if (!res.ok) throw new Error("Failed to fetch");
         return res.json();
       })
-      .then((json) => setData(json))
+      .then((json) => {
+        if (json.exposures && json.exposures.length > 0) {
+          const mapped: MetadataData = {
+            identities_exposed: [],
+            vendor_fingerprints: [],
+            cleartext_exposures: []
+          };
+          
+          json.exposures.forEach((item: any) => {
+            const sid = item.session_id || "unknown";
+            const ts = new Date().toISOString();
+            
+            item.exposure?.leaks?.forEach((leak: any) => {
+              const event: ExposureEvent = {
+                rule_id: "R19", // Default for ID leaks
+                severity: leak.severity || "INFO",
+                description: leak.type,
+                evidence: leak.details,
+                session_id: sid,
+                timestamp: ts
+              };
+              
+              if (leak.type.includes("ID Leak") || leak.type.includes("FQDN")) {
+                mapped.identities_exposed.push(event);
+              } else if (leak.type.includes("Vendor")) {
+                event.rule_id = "R18"; // Default for Vendor leaks
+                mapped.vendor_fingerprints.push(event);
+              } else {
+                mapped.cleartext_exposures.push(event);
+              }
+            });
+          });
+          
+          setData(
+            mapped.identities_exposed.length > 0 || mapped.vendor_fingerprints.length > 0 
+              ? mapped 
+              : fallbackData
+          );
+        } else {
+          setData(fallbackData);
+        }
+      })
       .catch((err) => {
         console.warn("Using fallback metadata:", err);
         setData(fallbackData);

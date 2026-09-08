@@ -51,7 +51,15 @@ export default function Home() {
         try {
           const data = JSON.parse(event.data);
           if (data.event === "session_update") {
-            setSessions((prev) => [data, ...prev].slice(0, 50));
+            setSessions((prev) => {
+              const idx = prev.findIndex((s) => s.session_id === data.session_id);
+              if (idx >= 0) {
+                const newSessions = [...prev];
+                newSessions[idx] = { ...newSessions[idx], ...data };
+                return newSessions;
+              }
+              return [data, ...prev].slice(0, 50);
+            });
             setOverallRisk(data.risk_score);
             
             if (data.top_alert && data.risk_score >= 0.7) {

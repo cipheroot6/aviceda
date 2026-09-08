@@ -7,8 +7,8 @@ import { ParticleChart } from "@/components/ParticleChart";
 
 interface StatsData {
   traffic_distribution: { name: string; value: number }[];
-  dh_groups: { name: string; count: number }[];
-  cipher_modes: { name: string; count: number }[];
+  dh_groups: { name: string; value: number }[];
+  cipher_modes: { name: string; value: number }[];
 }
 
 const fallbackData: StatsData = {
@@ -21,18 +21,18 @@ const fallbackData: StatsData = {
     { name: "ICMP", value: 5 }
   ],
   dh_groups: [
-    { name: "DH-19 (256 ECP)", count: 120 },
-    { name: "DH-20 (384 ECP)", count: 80 },
-    { name: "DH-14 (2048 MODP)", count: 45 },
-    { name: "DH-5 (1536 MODP)", count: 12 },
-    { name: "DH-2 (1024 MODP)", count: 5 }
+    { name: "DH-19 (256 ECP)", value: 120 },
+    { name: "DH-20 (384 ECP)", value: 80 },
+    { name: "DH-14 (2048 MODP)", value: 45 },
+    { name: "DH-5 (1536 MODP)", value: 12 },
+    { name: "DH-2 (1024 MODP)", value: 5 }
   ],
   cipher_modes: [
-    { name: "AES-GCM", count: 150 },
-    { name: "AES-CBC", count: 90 },
-    { name: "AES-CCM", count: 20 },
-    { name: "3DES", count: 10 },
-    { name: "DES", count: 5 }
+    { name: "AES-GCM", value: 150 },
+    { name: "AES-CBC", value: 90 },
+    { name: "AES-CCM", value: 20 },
+    { name: "3DES", value: 10 },
+    { name: "DES", value: 5 }
   ]
 };
 

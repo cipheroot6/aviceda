@@ -50,7 +50,12 @@ export default function SessionDetailPage() {
         if (!res.ok) throw new Error("Not found");
         return res.json();
       })
-      .then((data) => setSession(data))
+      .then((data) => {
+        if (data.ike_anomaly !== undefined) {
+          data.model_a_score = data.ike_anomaly;
+        }
+        setSession(data);
+      })
       .catch((err) => {
         console.error(err);
         setSession({

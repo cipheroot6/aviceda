@@ -295,8 +295,8 @@ async def _compute_stats(db: aiosqlite.Connection, session_filter: str = "", par
                 elif t_type == "DH":
                     dh_hist[name] = dh_hist.get(name, 0) + 1
 
-    cipher_modes = [{"name": k, "count": v} for k, v in cipher_hist.items()]
-    dh_groups = [{"name": k, "count": v} for k, v in dh_hist.items()]
+    cipher_modes = [{"name": k, "value": v} for k, v in cipher_hist.items()]
+    dh_groups = [{"name": k, "value": v} for k, v in dh_hist.items()]
 
     return {
         "session_count": session_count,

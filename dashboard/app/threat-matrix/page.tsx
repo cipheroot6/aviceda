@@ -64,7 +64,27 @@ export default function ThreatMatrixPage() {
         if (!res.ok) throw new Error("Failed to fetch");
         return res.json();
       })
-      .then((data) => setMatrixData(data))
+      .then((data) => {
+        if (data && Array.isArray(data.matrix)) {
+          // Map backend format [{"tactic": "...", "hits": [...]}] to { tactic: hits }
+          const mapped: ThreatMatrixData = {};
+          data.matrix.forEach((item: any) => {
+            // Deduplicate hits by rule_id on the frontend to guarantee unique React keys
+            const uniqueHits: any[] = [];
+            const seen = new Set();
+            (item.hits || []).forEach((hit: any) => {
+              if (hit.rule_id && !seen.has(hit.rule_id)) {
+                seen.add(hit.rule_id);
+                uniqueHits.push(hit);
+              }
+            });
+            mapped[item.tactic] = uniqueHits;
+          });
+          setMatrixData(Object.keys(mapped).length > 0 ? mapped : fallbackData);
+        } else {
+          setMatrixData(fallbackData);
+        }
+      })
       .catch((err) => {
         console.warn("Using fallback threat matrix data:", err);
         setMatrixData(fallbackData);
@@ -115,10 +135,7 @@ export default function ThreatMatrixPage() {
         ))}
       </div>
 
-      <div className="mt-8 flex items-center gap-2 text-xs text-muted-foreground bg-muted/30 p-3 rounded-md border border-border/50 w-fit">
-        <Info className="h-4 w-4" />
-        Note: The matrix groups static analysis rules by the attacker tactics they enable.
-      </div>
+
     </div>
   );
 }

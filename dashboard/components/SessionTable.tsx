@@ -35,6 +35,8 @@ function getRiskDetails(score: number) {
   if (score >= 0.7) return { label: "CRITICAL", variant: "critical" as const, Icon: ShieldAlert };
   if (score >= 0.35) return { label: "WARN", variant: "warn" as const, Icon: Shield };
   return { label: "SAFE", variant: "safe" as const, Icon: ShieldCheck };
+}
+
 export function SessionTable({ sessions, className }: SessionTableProps) {
   const router = useRouter();
   return (

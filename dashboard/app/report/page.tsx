@@ -7,10 +7,13 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { SessionTable, Session } from "@/components/SessionTable";
 
+import { useToast } from "@/components/ui/toast-context";
+
 export default function ReportsPage() {
   const router = useRouter();
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
+  const { toast } = useToast();
 
   useEffect(() => {
     const fetchSessions = async () => {
@@ -29,8 +32,40 @@ export default function ReportsPage() {
     fetchSessions();
   }, []);
 
-  const downloadBatchReport = () => {
-    window.open("http://localhost:8000/report/batch/pdf", "_blank");
+  const downloadBatchReport = async () => {
+    try {
+      const res = await fetch("http://localhost:8000/report/batch/pdf");
+      if (!res.ok) {
+        const err = await res.json();
+        toast({
+          title: "Download Failed",
+          description: err.detail || res.statusText,
+          type: "destructive"
+        });
+        return;
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "batch_report.pdf";
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      
+      toast({
+        title: "Success",
+        description: "Batch report downloaded successfully.",
+        type: "success"
+      });
+    } catch (err) {
+      toast({
+        title: "Network Error",
+        description: "Could not reach the backend server.",
+        type: "destructive"
+      });
+    }
   };
 
   return (

@@ -376,6 +376,16 @@ async def get_metadata_exposure() -> dict[str, Any]:
     return {"exposures": exposures}
 
 
+@app.get("/report/batch/pdf")
+async def get_batch_report_pdf():
+    # Simple placeholder: generates a technical report for the most recent session
+    sessions = await db.list_sessions(limit=1)
+    if not sessions:
+        raise HTTPException(status_code=404, detail="no sessions found for batch report")
+    pdf_bytes = report.generate_technical_pdf(sessions[0])
+    return Response(content=pdf_bytes, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=batch_report.pdf"})
+
+
 @app.get("/report/{session_id}/pdf")
 async def get_executive_report_pdf(session_id: str):
     row = await db.get_session(session_id)
@@ -401,13 +411,3 @@ async def get_report_html(session_id: str):
         raise HTTPException(status_code=404, detail="session not found")
     html_content = report.generate_html_report(row)
     return HTMLResponse(content=html_content)
-
-
-@app.get("/report/batch/pdf")
-async def get_batch_report_pdf():
-    # Simple placeholder: generates a technical report for the most recent session
-    sessions = await db.list_sessions(limit=1)
-    if not sessions:
-        raise HTTPException(status_code=404, detail="no sessions found for batch report")
-    pdf_bytes = report.generate_technical_pdf(sessions[0])
-    return Response(content=pdf_bytes, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=batch_report.pdf"})

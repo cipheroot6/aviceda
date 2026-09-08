@@ -27,8 +27,14 @@ def build_matrix(rule_hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
     severity_rank = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "INFO": 0, "NONE": -1}
     
     for tactic, rule_ids in TACTIC_MAPPING.items():
-        # Find all hits that match the rule IDs for this tactic
-        tactic_hits = [hit for hit in rule_hits if hit.get("rule_id") in rule_ids]
+        # Find all unique hits that match the rule IDs for this tactic
+        tactic_hits = []
+        seen_rules = set()
+        for hit in rule_hits:
+            rid = hit.get("rule_id")
+            if rid in rule_ids and rid not in seen_rules:
+                seen_rules.add(rid)
+                tactic_hits.append(hit)
         
         if tactic_hits:
             max_sev = max(tactic_hits, key=lambda h: severity_rank.get(h.get("severity", "INFO"), 0))
