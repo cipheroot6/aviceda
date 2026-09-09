@@ -66,6 +66,34 @@ def _integ_names(session: dict[str, Any]) -> list[str]:
     return names
 
 
+def _has_strong_encr(session: dict[str, Any]) -> bool:
+    """Check if at least one proposal has a strong encryption transform."""
+    weak_encr = {"DES", "3DES", "NULL"}
+    for prop in session.get("proposals", []) or []:
+        transforms = [t for t in (prop.get("transforms", []) or []) if t.get("type") == "ENCR"]
+        if transforms and all(t.get("name", "") not in weak_encr for t in transforms):
+            return True
+    return False
+
+
+def _has_strong_integ(session: dict[str, Any], weak_patterns: list[str]) -> bool:
+    """Check if at least one proposal has an integrity transform not matching weak patterns."""
+    for prop in session.get("proposals", []) or []:
+        transforms = [t for t in (prop.get("transforms", []) or []) if t.get("type") == "INTEG"]
+        if transforms and all(not any(p in t.get("name", "") for p in weak_patterns) for t in transforms):
+            return True
+    return False
+
+
+def _has_strong_dh(session: dict[str, Any], weak_names: list[str]) -> bool:
+    """Check if at least one proposal has a DH group not in the weak set."""
+    for prop in session.get("proposals", []) or []:
+        transforms = [t for t in (prop.get("transforms", []) or []) if t.get("type") == "DH"]
+        if transforms and all(t.get("name", "") not in weak_names for t in transforms):
+            return True
+    return False
+
+
 def r01_ikev1_in_use(session: dict[str, Any]) -> dict[str, Any] | None:
     if session.get("ike_version") == 1:
         return _hit("R01", "HIGH", "IKEv1 in use", f"ike_version=1", "RFC 9395", "Migrate to IKEv2")

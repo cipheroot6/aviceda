@@ -102,7 +102,7 @@ export function SessionTable({ sessions, className }: SessionTableProps) {
                         )}
                       </Badge>
                     ) : (
-                      <span className="text-xs text-muted-foreground italic">Analyzing...</span>
+                      <span className="text-xs text-muted-foreground italic">No ESP Data</span>
                     )}
                   </TableCell>
                 </TableRow>

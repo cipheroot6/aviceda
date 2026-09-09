@@ -18,7 +18,7 @@ sudo -v
 # `.so` open, and NIP/tmp leftovers from an aborted install both make the
 # rebuild fail. Stop the old backend and clear any stale `~*_parser` leftovers
 # before/after building.
-pkill -f 'uvicorn main:app' 2>/dev/null || true
+sudo pkill -f 'uvicorn main:app' 2>/dev/null || true
 sleep 1
 
 clear_leftovers() {
@@ -45,7 +45,8 @@ DASHBOARD_PID=$!
 
 cleanup() {
   echo "[+] Stopping backend + dashboard..."
-  kill "$BACKEND_PID" "$DASHBOARD_PID" 2>/dev/null || true
+  sudo kill "$BACKEND_PID" 2>/dev/null || true
+  kill "$DASHBOARD_PID" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 

@@ -81,7 +81,7 @@ export default function UploadPage() {
       
       // Wait a moment and then redirect to stats view
       setTimeout(() => {
-        router.push("/stats");
+        router.push("/stats?upload=1");
       }, 2500);
 
     } catch (err: unknown) {
