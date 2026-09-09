@@ -3,6 +3,7 @@
 # Run as root: sudo bash scripts/setup-ipsec.sh
 
 set -euo pipefail
+VPN_PSK="${VPN_ANALYZER_PSK:-strongswan-demo-psk-super-secret}"
 
 if [ "$EUID" -ne 0 ]; then
   echo "Please run as root (use sudo)"
@@ -46,7 +47,9 @@ EOF
 # -----------------------------------------------------------------------------
 # Configuration for vpn-left (Initiator - 10.0.0.1)
 # -----------------------------------------------------------------------------
-cat << 'EOF' > /etc/netns/vpn-left/swanctl/swanctl.conf
+# Restrict permissions on config files containing secrets
+umask 077
+cat << EOF > /etc/netns/vpn-left/swanctl/swanctl.conf
 connections {
     host2host {
         local_addrs  = 10.0.0.1
@@ -76,7 +79,7 @@ secrets {
     ike-1 {
         id-1 = vpn-left
         id-2 = vpn-right
-        secret = "strongswan-demo-psk-super-secret"
+        secret = "$VPN_PSK"
     }
 }
 EOF
@@ -84,7 +87,7 @@ EOF
 # -----------------------------------------------------------------------------
 # Configuration for vpn-right (Responder - 10.0.0.2)
 # -----------------------------------------------------------------------------
-cat << 'EOF' > /etc/netns/vpn-right/swanctl/swanctl.conf
+cat << EOF > /etc/netns/vpn-right/swanctl/swanctl.conf
 connections {
     host2host {
         local_addrs  = 10.0.0.2
@@ -114,7 +117,7 @@ secrets {
     ike-1 {
         id-1 = vpn-right
         id-2 = vpn-left
-        secret = "strongswan-demo-psk-super-secret"
+        secret = "$VPN_PSK"
     }
 }
 EOF

@@ -1,6 +1,10 @@
 """Metadata Exposure Analysis — evaluates passive leakage in session payloads."""
 
 from __future__ import annotations
+
+from logger import setup_logger
+logger = setup_logger(__name__)
+
 from typing import Any
 
 
@@ -23,7 +27,7 @@ def analyze_exposure(session: dict[str, Any]) -> dict[str, Any]:
         "Fortinet": ["fortinet"],
         "Checkpoint": ["checkpoint"],
         "SonicWall": ["sonicwall"],
-        "RFC 3947 NAT-T": ["4a131c81070358455c5728f20e95f62c"],
+
     }
     
     identified_vendors = []

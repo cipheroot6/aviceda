@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { ShieldAlert, Fingerprint, Eye, Server } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { API_BASE } from "@/lib/api";
 
 interface ExposureEvent {
   rule_id: string;
@@ -116,7 +117,7 @@ export default function MetadataPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("http://localhost:8000/metadata-exposure")
+    fetch(`${API_BASE}/metadata-exposure`)
       .then((res) => {
         if (!res.ok) throw new Error("Failed to fetch");
         return res.json();

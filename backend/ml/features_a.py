@@ -1,3 +1,7 @@
+
+from logger import setup_logger
+logger = setup_logger(__name__)
+
 import numpy as np
 
 def get_transform_severity(t_type: str, t_id: int) -> float:

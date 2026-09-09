@@ -7,6 +7,10 @@ CRITICAL=1.0, HIGH=0.75, MEDIUM=0.45, LOW=0.15, INFO=0.0.
 
 from __future__ import annotations
 
+from logger import setup_logger
+logger = setup_logger(__name__)
+
+
 from typing import Any, Callable
 
 SEVERITY_WEIGHTS: dict[str, float] = {
@@ -32,9 +36,10 @@ def _hit(rule_id: str, severity: str, description: str, evidence: str, reference
 
 
 def _encr_names(session: dict[str, Any]) -> list[str]:
-    """Collect ENCR transform names offered across all proposals."""
+    """Collect ENCR transform names from the selected proposal (or all if none selected)."""
     names: list[str] = []
-    for prop in session.get("proposals", []) or []:
+    props = [session["selected_proposal"]] if "selected_proposal" in session else (session.get("proposals", []) or [])
+    for prop in props:
         for transform in prop.get("transforms", []) or []:
             if transform.get("type") == "ENCR":
                 names.append(transform.get("name", ""))
@@ -43,7 +48,8 @@ def _encr_names(session: dict[str, Any]) -> list[str]:
 
 def _dh_names(session: dict[str, Any]) -> list[str]:
     names: list[str] = []
-    for prop in session.get("proposals", []) or []:
+    props = [session["selected_proposal"]] if "selected_proposal" in session else (session.get("proposals", []) or [])
+    for prop in props:
         for transform in prop.get("transforms", []) or []:
             if transform.get("type") == "DH":
                 names.append(transform.get("name", ""))
@@ -52,7 +58,8 @@ def _dh_names(session: dict[str, Any]) -> list[str]:
 
 def _integ_names(session: dict[str, Any]) -> list[str]:
     names: list[str] = []
-    for prop in session.get("proposals", []) or []:
+    props = [session["selected_proposal"]] if "selected_proposal" in session else (session.get("proposals", []) or [])
+    for prop in props:
         for transform in prop.get("transforms", []) or []:
             if transform.get("type") == "INTEG":
                 names.append(transform.get("name", ""))
@@ -66,6 +73,7 @@ def r01_ikev1_in_use(session: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def r02_des_3des(session: dict[str, Any]) -> dict[str, Any] | None:
+    if _has_strong_encr(session): return None
     weak = [n for n in _encr_names(session) if n in ("DES", "3DES")]
     if weak:
         return _hit("R02", "CRITICAL", "DES or 3DES encryption", f"encr={weak}", "NIST SP 800-131A rev2", "Use AES-256-GCM")
@@ -73,6 +81,7 @@ def r02_des_3des(session: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def r03_md5_integrity(session: dict[str, Any]) -> dict[str, Any] | None:
+    if _has_strong_integ(session, ["MD5"]): return None
     weak = [n for n in _integ_names(session) if "MD5" in n]
     if weak:
         return _hit("R03", "HIGH", "MD5 integrity algorithm", f"integ={weak}", "RFC 6151", "Use HMAC-SHA2")
@@ -80,6 +89,7 @@ def r03_md5_integrity(session: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def r04_dh_group_1_2(session: dict[str, Any]) -> dict[str, Any] | None:
+    if _has_strong_dh(session, ["MODP-768", "MODP-1024", "Group 1", "Group 2"]): return None
     weak = [n for n in _dh_names(session) if n in ("MODP-768", "MODP-1024", "Group 1", "Group 2")]
     if weak:
         return _hit("R04", "CRITICAL", "DH Group 1 or 2 (768/1024-bit MODP)", f"dh={weak}", "RFC 8247 §2.1", "Use DH-14 or ECP groups")
@@ -93,12 +103,14 @@ def r05_aggressive_mode(session: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def r06_null_encryption(session: dict[str, Any]) -> dict[str, Any] | None:
+    if _has_strong_encr(session): return None
     if "NULL" in _encr_names(session):
         return _hit("R06", "CRITICAL", "NULL encryption", "encr=NULL", "RFC 2410", "Enable authenticated encryption")
     return None
 
 
 def r07_sha1_integrity(session: dict[str, Any]) -> dict[str, Any] | None:
+    if _has_strong_integ(session, ["SHA1", "SHA-1"]): return None
     weak = [n for n in _integ_names(session) if "SHA1" in n or "SHA-1" in n]
     if weak:
         return _hit("R07", "MEDIUM", "SHA-1 integrity", f"integ={weak}", "NIST deprecated 2030", "Use SHA-256 or stronger")
@@ -106,6 +118,7 @@ def r07_sha1_integrity(session: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def r08_dh_group_5(session: dict[str, Any]) -> dict[str, Any] | None:
+    if _has_strong_dh(session, ["MODP-1536", "Group 5"]): return None
     weak = [n for n in _dh_names(session) if n in ("MODP-1536", "Group 5")]
     if weak:
         return _hit("R08", "MEDIUM", "DH Group 5 (1536-bit MODP)", f"dh={weak}", "RFC 8247 §2.1", "Use DH-14 or ECP groups")
@@ -145,8 +158,8 @@ def r13_ike_sa_lifetime(session: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def r17_ikev1_main_mode_psk(session: dict[str, Any]) -> dict[str, Any] | None:
-    if session.get("ike_version") == 1 and session.get("auth_method") in ("PSK", "Pre-Shared Key") and not session.get("aggressive_mode"):
-        return _hit("R17", "MEDIUM", "IKEv1 Main Mode with PSK exposes identity", "ike_version=1, auth_method=PSK", "RFC 2409", "Use certificate auth or IKEv2")
+    if session.get("ike_version") == 1 and session.get("auth_method") in ("PSK", "Pre-Shared Key") and session.get("aggressive_mode"):
+        return _hit("R17", "CRITICAL", "IKEv1 Aggressive Mode with PSK exposes identity in plaintext", "ike_version=1, auth_method=PSK, aggressive_mode=True", "RFC 2409", "Use Main Mode or migrate to IKEv2")
     return None
 
 
@@ -182,7 +195,7 @@ def r16_transport_mode_gateway(session: dict[str, Any]) -> dict[str, Any] | None
 
 
 def r19_id_payload_leaks(session: dict[str, Any]) -> dict[str, Any] | None:
-    id_payload = str(session.get("id_payload", ""))
+    id_payload = session.get("id_payload") or ""
     if "@" in id_payload or "://" in id_payload or ".local" in id_payload:
         return _hit("R19", "MEDIUM", "ID payload leaks sensitive FQDN or email address", "id_payload_leak=True", "Metadata exposure", "Use generic or opaque identifiers")
     return None

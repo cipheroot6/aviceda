@@ -82,3 +82,15 @@ fn vpn_parser(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ESPFlow>()?;
     Ok(())
 }
+
+pub(crate) fn format_ip(bytes: [u8; 16], version: u8) -> String {
+    if version == 4 {
+        format!("{}.{}.{}.{}", bytes[12], bytes[13], bytes[14], bytes[15])
+    } else {
+        let groups: Vec<String> = bytes
+            .chunks(2)
+            .map(|c| format!("{:x}", u16::from_be_bytes([c[0], c[1]])))
+            .collect();
+        groups.join(":")
+    }
+}

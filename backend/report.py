@@ -1,6 +1,10 @@
 """Report Generator — PDF and HTML rendering for session analysis."""
 
 from __future__ import annotations
+
+from logger import setup_logger
+logger = setup_logger(__name__)
+
 import io
 from typing import Any
 

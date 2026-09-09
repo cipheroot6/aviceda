@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { ShieldAlert, Info } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { API_BASE } from "@/lib/api";
 
 interface ThreatRule {
   rule_id: string;
@@ -59,7 +60,7 @@ export default function ThreatMatrixPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("http://localhost:8000/threat-matrix")
+    fetch(`${API_BASE}/threat-matrix`)
       .then((res) => {
         if (!res.ok) throw new Error("Failed to fetch");
         return res.json();
@@ -68,11 +69,11 @@ export default function ThreatMatrixPage() {
         if (data && Array.isArray(data.matrix)) {
           // Map backend format [{"tactic": "...", "hits": [...]}] to { tactic: hits }
           const mapped: ThreatMatrixData = {};
-          data.matrix.forEach((item: any) => {
+          data.matrix.forEach((item: { tactic: string; hits: ThreatRule[]; severity: string }) => {
             // Deduplicate hits by rule_id on the frontend to guarantee unique React keys
-            const uniqueHits: any[] = [];
-            const seen = new Set();
-            (item.hits || []).forEach((hit: any) => {
+            const uniqueHits: ThreatRule[] = [];
+            const seen = new Set<string>();
+            (item.hits || []).forEach((hit: ThreatRule) => {
               if (hit.rule_id && !seen.has(hit.rule_id)) {
                 seen.add(hit.rule_id);
                 uniqueHits.push(hit);
@@ -80,14 +81,14 @@ export default function ThreatMatrixPage() {
             });
             mapped[item.tactic] = uniqueHits;
           });
-          setMatrixData(Object.keys(mapped).length > 0 ? mapped : fallbackData);
+          setMatrixData(Object.keys(mapped).length > 0 ? mapped : structuredClone(fallbackData));
         } else {
-          setMatrixData(fallbackData);
+          setMatrixData(structuredClone(fallbackData));
         }
       })
       .catch((err) => {
         console.warn("Using fallback threat matrix data:", err);
-        setMatrixData(fallbackData);
+        setMatrixData(structuredClone(fallbackData));
       })
       .finally(() => setLoading(false));
   }, []);

@@ -6,6 +6,10 @@ Used by ingestion paths and /capture/start callbacks to push real-time
 
 from __future__ import annotations
 
+from logger import setup_logger
+logger = setup_logger(__name__)
+
+
 import asyncio
 from typing import Any
 
@@ -20,12 +24,14 @@ async def connect(websocket: WebSocket) -> None:
     await websocket.accept()
     async with _lock:
         _clients.add(websocket)
+    logger.info(f"WebSocket client connected. Total clients: {len(_clients)}")
 
 
 async def disconnect(websocket: WebSocket) -> None:
     """Unregister a WebSocket client."""
     async with _lock:
         _clients.discard(websocket)
+    logger.info(f"WebSocket client disconnected. Total clients: {len(_clients)}")
 
 
 async def _send(event: str, payload: dict[str, Any]) -> None:
@@ -37,12 +43,14 @@ async def _send(event: str, payload: dict[str, Any]) -> None:
     for client in clients:
         try:
             await client.send_json(message)
-        except Exception:
+        except Exception as e:
+            logger.debug(f"Failed to send to client (will drop): {e}")
             dead.append(client)
     if dead:
         async with _lock:
             for client in dead:
                 _clients.discard(client)
+        logger.info(f"Dropped {len(dead)} dead WebSocket clients. Total clients: {len(_clients)}")
         for client in dead:
             try:
                 await client.close()

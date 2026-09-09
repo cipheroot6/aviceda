@@ -5,16 +5,40 @@ Schema lives in ``db/schema.sql`` (WAL mode, first line).
 """
 
 from __future__ import annotations
-
-import json
-import os
-from pathlib import Path
-from typing import Any
-
 import aiosqlite
+from typing import Any
+from pathlib import Path
+import os
+import json
 
-DB_PATH = os.environ.get("VPN_ANALYZER_DB", str(Path(__file__).resolve().parent / "vpn_analyzer.db"))
+from logger import setup_logger
+logger = setup_logger(__name__)
+
+
+DB_PATH = os.environ.get("VPN_ANALYZER_DB", str(
+    Path(__file__).resolve().parent / "vpn_analyzer.db"))
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
+
+_db: aiosqlite.Connection | None = None
+
+
+async def _get_db() -> aiosqlite.Connection:
+    """Return the shared database connection, creating it if needed."""
+    global _db
+    if _db is None or not _db._running:
+        _db = await aiosqlite.connect(DB_PATH)
+        _db.row_factory = aiosqlite.Row
+        await _db.execute("PRAGMA journal_mode=WAL")
+    return _db
+
+
+async def close_db() -> None:
+    """Close the shared database connection."""
+    global _db
+    if _db is not None:
+        await _db.close()
+        _db = None
+
 
 # JSON-encoded columns that round-trip through to_dict()/to_dict() lists.
 _JSON_COLUMNS = (
@@ -50,11 +74,17 @@ def _decode(row: dict[str, Any]) -> dict[str, Any]:
 
 async def init_db() -> None:
     """Open the DB connection and apply the schema (idempotent)."""
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        schema = SCHEMA_PATH.read_text(encoding="utf-8")
-        await db.executescript(schema)
-        await db.commit()
+    logger.info(f"Initializing database at {DB_PATH}")
+    try:
+        async with aiosqlite.connect(DB_PATH) as db:
+            db.row_factory = aiosqlite.Row
+            schema = SCHEMA_PATH.read_text(encoding="utf-8")
+            await db.executescript(schema)
+            await db.commit()
+        logger.info("Database initialized and schema applied successfully.")
+    except Exception as e:
+        logger.exception(f"Failed to initialize database: {e}")
+        raise
 
 
 async def insert_session(session: dict[str, Any]) -> None:
@@ -70,12 +100,12 @@ async def insert_session(session: dict[str, Any]) -> None:
     ]
     placeholders = ", ".join("?" for _ in cols)
     values = [_encode(session.get(c)) for c in cols]
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute(
-            f"INSERT OR REPLACE INTO sessions ({', '.join(cols)}) VALUES ({placeholders})",
-            values,
-        )
-        await db.commit()
+    db = await _get_db()
+    await db.execute(
+        f"INSERT OR REPLACE INTO sessions ({', '.join(cols)}) VALUES ({placeholders})",
+        values,
+    )
+    await db.commit()
 
 
 async def insert_flow(flow: dict[str, Any]) -> None:
@@ -88,71 +118,71 @@ async def insert_flow(flow: dict[str, Any]) -> None:
     ]
     placeholders = ", ".join("?" for _ in cols)
     values = [_encode(flow.get(c)) for c in cols]
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute(
-            f"INSERT OR REPLACE INTO esp_flows ({', '.join(cols)}) VALUES ({placeholders})",
-            values,
-        )
-        await db.commit()
+    db = await _get_db()
+    await db.execute(
+        f"INSERT OR REPLACE INTO esp_flows ({', '.join(cols)}) VALUES ({placeholders})",
+        values,
+    )
+    await db.commit()
 
 
 async def insert_rule_hits(session_id: str, rule_hits: list[dict[str, Any]]) -> None:
     """Insert rule hits for a session."""
-    async with aiosqlite.connect(DB_PATH) as db:
-        for hit in rule_hits:
-            await db.execute(
-                """INSERT INTO rule_hits
-                   (session_id, rule_id, severity, description, evidence, reference, remediation)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    session_id,
-                    hit.get("rule_id"),
-                    hit.get("severity"),
-                    hit.get("description"),
-                    hit.get("evidence"),
-                    hit.get("reference"),
-                    hit.get("remediation"),
-                ),
-            )
-        await db.commit()
+    db = await _get_db()
+    for hit in rule_hits:
+        await db.execute(
+            """INSERT INTO rule_hits
+               (session_id, rule_id, severity, description, evidence, reference, remediation)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (
+                session_id,
+                hit.get("rule_id"),
+                hit.get("severity"),
+                hit.get("description"),
+                hit.get("evidence"),
+                hit.get("reference"),
+                hit.get("remediation"),
+            ),
+        )
+    await db.commit()
 
 
 async def update_session_risk(session_id: str, risk_score: float, verdict: str, ai_confidence: float, esp_penalty: float, traffic_type: str, traffic_confidence: float) -> None:
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute(
-            """UPDATE sessions 
-               SET risk_score = ?, verdict = ?, ai_confidence = ?, esp_penalty = ?, traffic_type = ?, traffic_confidence = ?
-               WHERE session_id = ?""",
-            (risk_score, verdict, ai_confidence, esp_penalty, traffic_type, traffic_confidence, session_id)
-        )
-        await db.commit()
+    db = await _get_db()
+    await db.execute(
+        """UPDATE sessions 
+           SET risk_score = ?, verdict = ?, ai_confidence = ?, esp_penalty = ?, traffic_type = ?, traffic_confidence = ?
+           WHERE session_id = ?""",
+        (risk_score, verdict, ai_confidence, esp_penalty,
+         traffic_type, traffic_confidence, session_id)
+    )
+    await db.commit()
+
 
 async def get_latest_session_by_ips(src_ip: str, dst_ip: str) -> dict[str, Any] | None:
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        cursor = await db.execute(
-            """SELECT * FROM sessions 
-               WHERE (src_ip = ? AND dst_ip = ?) OR (src_ip = ? AND dst_ip = ?)
-               ORDER BY timestamp DESC LIMIT 1""",
-            (src_ip, dst_ip, dst_ip, src_ip)
-        )
-        row = await cursor.fetchone()
-        return dict(row) if row else None
+    db = await _get_db()
+    cursor = await db.execute(
+        """SELECT * FROM sessions 
+           WHERE (src_ip = ? AND dst_ip = ?) OR (src_ip = ? AND dst_ip = ?)
+           ORDER BY timestamp DESC LIMIT 1""",
+        (src_ip, dst_ip, dst_ip, src_ip)
+    )
+    row = await cursor.fetchone()
+    return dict(row) if row else None
 
 
 async def get_recent_rule_hits(limit: int = 5000) -> list[dict[str, Any]]:
     """Return the most recent rule hits across all sessions."""
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        # Join with sessions to order by timestamp (or just fetch rule_hits if order doesn't strictly matter for the matrix)
-        cursor = await db.execute(
-            """SELECT h.* FROM rule_hits h 
-               JOIN sessions s ON h.session_id = s.session_id 
-               ORDER BY s.timestamp DESC LIMIT ?""", 
-            (limit,)
-        )
-        rows = await cursor.fetchall()
-        return [dict(r) for r in rows]
+    db = await _get_db()
+    # Join with sessions to order by timestamp (or just fetch rule_hits if order doesn't strictly matter for the matrix)
+    cursor = await db.execute(
+        """SELECT h.* FROM rule_hits h 
+           JOIN sessions s ON h.session_id = s.session_id 
+           ORDER BY s.timestamp DESC LIMIT ?""",
+        (limit,)
+    )
+    rows = await cursor.fetchall()
+    return [dict(r) for r in rows]
 
 
 async def insert_ml_result(
@@ -165,89 +195,87 @@ async def insert_ml_result(
     detail: dict[str, Any] | None = None,
 ) -> None:
     """Insert an ML inference result row."""
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute(
-            """INSERT INTO ml_results (session_id, flow_id, model, score, confidence, label, detail)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (session_id, flow_id, model, score, confidence, label, json.dumps(detail) if detail else None),
-        )
-        await db.commit()
+    db = await _get_db()
+    await db.execute(
+        """INSERT INTO ml_results (session_id, flow_id, model, score, confidence, label, detail)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (session_id, flow_id, model, score, confidence,
+         label, json.dumps(detail) if detail else None),
+    )
+    await db.commit()
+
 
 async def get_ml_result(session_id: str, model: str) -> dict[str, Any] | None:
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        cursor = await db.execute(
-            "SELECT * FROM ml_results WHERE session_id = ? AND model = ? ORDER BY id DESC LIMIT 1",
-            (session_id, model)
-        )
-        row = await cursor.fetchone()
-        return dict(row) if row else None
+    db = await _get_db()
+    cursor = await db.execute(
+        "SELECT * FROM ml_results WHERE session_id = ? AND model = ? ORDER BY id DESC LIMIT 1",
+        (session_id, model)
+    )
+    row = await cursor.fetchone()
+    return dict(row) if row else None
+
 
 async def list_sessions(limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
     """Return paginated session rows (most recent first)."""
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        cursor = await db.execute(
-            "SELECT * FROM sessions ORDER BY timestamp DESC LIMIT ? OFFSET ?",
-            (limit, offset),
-        )
-        rows = await cursor.fetchall()
-        return [_decode(dict(r)) for r in rows]
+    db = await _get_db()
+    cursor = await db.execute(
+        "SELECT * FROM sessions ORDER BY timestamp DESC LIMIT ? OFFSET ?",
+        (limit, offset),
+    )
+    rows = await cursor.fetchall()
+    return [_decode(dict(r)) for r in rows]
 
 
 async def get_session(session_id: str) -> dict[str, Any] | None:
     """Return a single session with its rule hits and ML results."""
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        cursor = await db.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,))
-        row = await cursor.fetchone()
-        if row is None:
-            return None
-        session = _decode(dict(row))
+    db = await _get_db()
+    cursor = await db.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,))
+    row = await cursor.fetchone()
+    if row is None:
+        return None
+    session = _decode(dict(row))
 
-        hits_cursor = await db.execute(
-            "SELECT * FROM rule_hits WHERE session_id = ?", (session_id,)
-        )
-        session["rule_hits"] = [dict(r) for r in await hits_cursor.fetchall()]
+    hits_cursor = await db.execute(
+        "SELECT * FROM rule_hits WHERE session_id = ?", (session_id,)
+    )
+    session["rule_hits"] = [dict(r) for r in await hits_cursor.fetchall()]
 
-        ml_cursor = await db.execute(
-            "SELECT * FROM ml_results WHERE session_id = ?", (session_id,)
-        )
-        session["ml_results"] = [dict(r) for r in await ml_cursor.fetchall()]
-        return session
+    ml_cursor = await db.execute(
+        "SELECT * FROM ml_results WHERE session_id = ?", (session_id,)
+    )
+    session["ml_results"] = [dict(r) for r in await ml_cursor.fetchall()]
+    return session
 
 
 async def list_flows(limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
     """Return paginated ESP flow rows (most recent first)."""
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        cursor = await db.execute(
-            "SELECT * FROM esp_flows ORDER BY timestamp DESC LIMIT ? OFFSET ?",
-            (limit, offset),
-        )
-        rows = await cursor.fetchall()
-        return [_decode(dict(r)) for r in rows]
+    db = await _get_db()
+    cursor = await db.execute(
+        "SELECT * FROM esp_flows ORDER BY timestamp DESC LIMIT ? OFFSET ?",
+        (limit, offset),
+    )
+    rows = await cursor.fetchall()
+    return [_decode(dict(r)) for r in rows]
 
 
 async def get_flow(flow_id: str) -> dict[str, Any] | None:
     """Return a single ESP flow with its ML results."""
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        cursor = await db.execute("SELECT * FROM esp_flows WHERE flow_id = ?", (flow_id,))
-        row = await cursor.fetchone()
-        if row is None:
-            return None
-        flow = _decode(dict(row))
+    db = await _get_db()
+    cursor = await db.execute("SELECT * FROM esp_flows WHERE flow_id = ?", (flow_id,))
+    row = await cursor.fetchone()
+    if row is None:
+        return None
+    flow = _decode(dict(row))
 
-        ml_cursor = await db.execute("SELECT * FROM ml_results WHERE flow_id = ?", (flow_id,))
-        flow["ml_results"] = [dict(r) for r in await ml_cursor.fetchall()]
-        return flow
+    ml_cursor = await db.execute("SELECT * FROM ml_results WHERE flow_id = ?", (flow_id,))
+    flow["ml_results"] = [dict(r) for r in await ml_cursor.fetchall()]
+    return flow
 
 
 async def _compute_stats(db: aiosqlite.Connection, session_filter: str = "", params: list[Any] | None = None) -> dict[str, Any]:
     if params is None:
         params = []
-    
+
     where_clause = f"WHERE {session_filter}" if session_filter else ""
     where_and_clause = f"AND {session_filter}" if session_filter else ""
 
@@ -257,12 +285,12 @@ async def _compute_stats(db: aiosqlite.Connection, session_filter: str = "", par
         return row[0] if row else 0
 
     session_count = await scalar(f"SELECT COUNT(*) FROM sessions {where_clause}", params)
-    
+
     # If filtering by session IDs, we might not have flow filtering easily unless flows are linked by session_id.
     # But wait, esp_flows doesn't have a session_id column in this schema.
     # So if filtering by session, flow_count can just be 0 or we skip it, but let's just use total flow count if no filter.
     if session_filter:
-        flow_count = 0 
+        flow_count = 0
     else:
         flow_count = await scalar("SELECT COUNT(*) FROM esp_flows", [])
 
@@ -281,19 +309,28 @@ async def _compute_stats(db: aiosqlite.Connection, session_filter: str = "", par
     cipher_rows = await (await db.execute(f"SELECT proposals FROM sessions WHERE proposals IS NOT NULL {where_and_clause}", params)).fetchall()
     cipher_hist: dict[str, int] = {}
     dh_hist: dict[str, int] = {}
-    
+
     for row in cipher_rows:
         proposals = _decode({"proposals": row[0]})["proposals"]
         if not isinstance(proposals, list):
             continue
+
+        session_ciphers = set()
+        session_dhs = set()
+
         for prop in proposals:
             for transform in prop.get("transforms", []):
                 t_type = transform.get("type")
                 name = transform.get("name", "unknown")
                 if t_type == "ENCR":
-                    cipher_hist[name] = cipher_hist.get(name, 0) + 1
+                    session_ciphers.add(name)
                 elif t_type == "DH":
-                    dh_hist[name] = dh_hist.get(name, 0) + 1
+                    session_dhs.add(name)
+
+        for name in session_ciphers:
+            cipher_hist[name] = cipher_hist.get(name, 0) + 1
+        for name in session_dhs:
+            dh_hist[name] = dh_hist.get(name, 0) + 1
 
     cipher_modes = [{"name": k, "value": v} for k, v in cipher_hist.items()]
     dh_groups = [{"name": k, "value": v} for k, v in dh_hist.items()]
@@ -310,9 +347,8 @@ async def _compute_stats(db: aiosqlite.Connection, session_filter: str = "", par
 
 async def get_stats() -> dict[str, Any]:
     """Return aggregate statistics for all sessions."""
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        return await _compute_stats(db)
+    db = await _get_db()
+    return await _compute_stats(db)
 
 
 async def get_stats_for_sessions(session_ids: list[str]) -> dict[str, Any]:
@@ -323,7 +359,6 @@ async def get_stats_for_sessions(session_ids: list[str]) -> dict[str, Any]:
             "verdict_counts": {"SAFE": 0, "WARN": 0, "CRITICAL": 0},
             "traffic_distribution": [], "cipher_modes": [], "dh_groups": []
         }
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        placeholders = ",".join("?" for _ in session_ids)
-        return await _compute_stats(db, f"session_id IN ({placeholders})", session_ids)
+    db = await _get_db()
+    placeholders = ",".join("?" for _ in session_ids)
+    return await _compute_stats(db, f"session_id IN ({placeholders})", session_ids)

@@ -11,6 +11,10 @@ Formula (plan_rust.md §4.6):
 
 from __future__ import annotations
 
+from logger import setup_logger
+logger = setup_logger(__name__)
+
+
 from dataclasses import dataclass
 
 SAFE, WARN, CRITICAL = "SAFE", "WARN", "CRITICAL"
@@ -26,10 +30,10 @@ CRITICAL_THRESHOLD = 0.70
 ESP_PENALTY_TABLE: dict[str, float] = {
     "WebBrowsing": 0.00,
     "Email": 0.00,
-    "Chat": 0.05,
-    "VoIP": 0.10,
-    "VideoStream": 0.10,
-    "ICMP": 0.40,
+    "Chat": 0.10,
+    "VoIP": 0.20,
+    "VideoStream": 0.20,
+    "ICMP": 0.80,
 }
 
 DEFAULT_ESP_PENALTY = 0.00
@@ -86,7 +90,7 @@ def aggregate(
     )
     ai_confidence = (model_a_confidence + model_b_confidence) / 2.0
 
-    return RiskResult(
+    result = RiskResult(
         risk_score=risk_score,
         verdict=verdict_for(risk_score),
         ai_confidence=ai_confidence,
@@ -94,3 +98,8 @@ def aggregate(
         ike_anomaly=ike_anomaly,
         esp_penalty=esp_penalty,
     )
+    logger.debug(
+        f"Aggregated risk: score={result.risk_score:.3f}, verdict={result.verdict} "
+        f"(rule={rule_score:.3f}, anomaly={ike_anomaly:.3f}, esp={esp_penalty:.3f})"
+    )
+    return result

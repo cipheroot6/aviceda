@@ -81,3 +81,9 @@ CREATE TABLE IF NOT EXISTS ml_results (
     label       TEXT,
     detail      TEXT
 );
+
+CREATE INDEX IF NOT EXISTS idx_rule_hits_session_id ON rule_hits(session_id);
+CREATE INDEX IF NOT EXISTS idx_ml_results_session_id ON ml_results(session_id);
+CREATE INDEX IF NOT EXISTS idx_ml_results_flow_id ON ml_results(flow_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_timestamp ON sessions(timestamp);
+

@@ -6,6 +6,7 @@ import { Document, Page, pdfjs } from 'react-pdf';
 import { FileText, Download, LayoutTemplate, AlertCircle, Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { API_BASE } from "@/lib/api";
 
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
@@ -20,9 +21,9 @@ export default function ReportPage() {
   const [numPages, setNumPages] = useState<number>();
   const [error, setError] = useState<string | null>(null);
 
-  const pdfUrl = `http://localhost:8000/report/${sessionId}/pdf`;
-  const technicalPdfUrl = `http://localhost:8000/report/${sessionId}/technical/pdf`;
-  const htmlUrl = `http://localhost:8000/report/${sessionId}/html`;
+  const pdfUrl = `${API_BASE}/report/${sessionId}/pdf`;
+  const technicalPdfUrl = `${API_BASE}/report/${sessionId}/technical/pdf`;
+  const htmlUrl = `${API_BASE}/report/${sessionId}/html`;
 
   function onDocumentLoadSuccess({ numPages }: { numPages: number }): void {
     setNumPages(numPages);

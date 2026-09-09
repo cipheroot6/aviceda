@@ -1,4 +1,4 @@
-.PHONY: all build build-dev backend dashboard setup-ns
+.PHONY: all build build-dev backend dashboard setup-ns test lint
 
 all: build
 	@make -j2 backend dashboard
@@ -18,3 +18,10 @@ dashboard:
 
 setup-ns:
 	sudo bash scripts/setup-netns.sh
+
+test:
+	cd vpn_parser && cargo test
+
+lint:
+	cd vpn_parser && cargo clippy
+	cd dashboard && npx next lint

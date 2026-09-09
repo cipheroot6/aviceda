@@ -6,6 +6,7 @@ import { ArrowLeft, ShieldAlert, FileJson, Layers } from "lucide-react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { API_BASE } from "@/lib/api";
 
 interface Transform {
   type: string;
@@ -45,7 +46,7 @@ export default function SessionDetailPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch(`http://localhost:8000/sessions/${id}`)
+    fetch(`${API_BASE}/sessions/${id}`)
       .then((res) => {
         if (!res.ok) throw new Error("Not found");
         return res.json();

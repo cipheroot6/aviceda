@@ -6,6 +6,10 @@ already attached) and returns rule hits, max severity, and a normalized rule sco
 
 from __future__ import annotations
 
+from logger import setup_logger
+logger = setup_logger(__name__)
+
+
 from typing import Any
 
 from .ruleset import RULES, SEVERITY_WEIGHTS
@@ -44,9 +48,11 @@ def evaluate(session: dict[str, Any]) -> dict[str, Any]:
             sum(SEVERITY_WEIGHTS.get(h["severity"], 0.0) for h in rule_hits)
         )
 
-    return {
+    result = {
         "rule_hits": rule_hits,
         "max_severity": max_severity,
         "rule_score": rule_score,
         "compliance_summary": _compliance_summary(rule_hits),
     }
+    logger.debug(f"Evaluated session {session.get('session_id')}: {len(rule_hits)} hits, max_severity={max_severity}, score={rule_score:.3f}")
+    return result

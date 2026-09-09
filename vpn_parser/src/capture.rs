@@ -11,10 +11,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use dashmap::DashMap;
 use uuid::Uuid;
 
+const MAX_SESSIONS: usize = 10_000;
+const SESSION_TIMEOUT_SECS: f64 = 30.0;
+
 use crate::parser::esp::{EmitReason, FlowAccumulator, FlowKey, FlowState};
 use crate::parser::ike::{
     exchange_type_name, parse_ike_header, IKEHeader, ProposalInternal, EXCH_V1_AGGRESSIVE,
-    EXCH_V1_QUICK, EXCH_V2_AUTH,
+    EXCH_V1_QUICK, EXCH_V2_AUTH, EXCH_V2_CHILD,
 };
 use crate::parser::ikev1::{extract_v1_auth_method, parse_v1_sa_body};
 use crate::parser::ikev2::walk_v2_payloads;
@@ -68,7 +71,6 @@ struct SessionKey {
 /// Accumulated state for one IKE session.
 #[derive(Debug, Clone)]
 struct SessionState {
-    key: SessionKey,
     session_id: String,
     timestamp: String,
     src_ip: String,
@@ -102,11 +104,10 @@ struct SessionState {
 }
 
 impl SessionState {
-    fn new(key: SessionKey, header: &IKEHeader, ip_version: u8, ts: f64, src_ip: String, dst_ip: String) -> Self {
+    fn new(header: &IKEHeader, ip_version: u8, ts: f64, src_ip: String, dst_ip: String) -> Self {
         SessionState {
             session_id: Uuid::new_v4().to_string(),
             timestamp: iso_now(),
-            key,
             src_ip,
             dst_ip,
             ip_version,
@@ -213,6 +214,7 @@ pub(crate) enum PacketOutcome {
 /// Processes packets into sessions and flows. Holds both accumulators.
 pub struct CaptureProcessor {
     sessions: DashMap<SessionKey, SessionState>,
+    recently_completed: DashMap<SessionKey, f64>,  // completion timestamp
     flows: FlowAccumulator,
     /// Whether we are in live mode (wall-clock timeouts) or file mode
     /// (pcap timestamp gaps).
@@ -223,8 +225,40 @@ impl CaptureProcessor {
     pub fn new(live: bool) -> Self {
         CaptureProcessor {
             sessions: DashMap::new(),
+            recently_completed: DashMap::new(),
             flows: FlowAccumulator::new(),
             live,
+        }
+    }
+
+    /// Evict stale or excess IKE sessions to prevent memory exhaustion.
+    fn check_session_timeouts(&self, now: f64) {
+        let stale_keys: Vec<SessionKey> = self.sessions.iter()
+            .filter(|e| now - e.value().last_ts > SESSION_TIMEOUT_SECS)
+            .map(|e| e.key().clone())
+            .collect();
+        for key in stale_keys {
+            self.sessions.remove(&key);
+        }
+        // Hard cap: if still over capacity, remove oldest entries
+        while self.sessions.len() > MAX_SESSIONS {
+            if let Some(oldest_key) = self.sessions.iter()
+                .min_by(|a, b| a.value().last_ts.partial_cmp(&b.value().last_ts).unwrap_or(std::cmp::Ordering::Equal))
+                .map(|e| e.key().clone())
+            {
+                self.sessions.remove(&oldest_key);
+            } else {
+                break;
+            }
+        }
+
+        // Clean up stale recently_completed entries
+        let old_completed: Vec<SessionKey> = self.recently_completed.iter()
+            .filter(|e| now - *e.value() > 10.0)
+            .map(|e| e.key().clone())
+            .collect();
+        for key in old_completed {
+            self.recently_completed.remove(&key);
         }
     }
 
@@ -234,20 +268,25 @@ impl CaptureProcessor {
         let Some(ip) = ethernet_ip(frame) else {
             return PacketOutcome::None;
         };
-        match ip {
+        let outcome = match ip {
             IpFrame::V4 { src, dst, proto, payload } => {
-                self.dispatch(src, dst, 4, proto, &payload, ts)
+                let mut src16 = [0u8; 16]; src16[12..16].copy_from_slice(&src);
+                let mut dst16 = [0u8; 16]; dst16[12..16].copy_from_slice(&dst);
+                self.dispatch(src16, dst16, 4, proto, &payload, ts)
             }
             IpFrame::V6 { src, dst, proto, payload } => {
                 self.dispatch(src, dst, 6, proto, &payload, ts)
             }
-        }
+        };
+        let now_ts = if self.live { wall_clock_secs() } else { ts };
+        self.check_session_timeouts(now_ts);
+        outcome
     }
 
     fn dispatch(
         &self,
-        src: String,
-        dst: String,
+        src: [u8; 16],
+        dst: [u8; 16],
         ip_version: u8,
         proto: u8,
         payload: &[u8],
@@ -263,8 +302,8 @@ impl CaptureProcessor {
 
     fn process_udp(
         &self,
-        src: String,
-        dst: String,
+        src: [u8; 16],
+        dst: [u8; 16],
         ip_version: u8,
         udp_segment: &[u8],
         ts: f64,
@@ -289,13 +328,23 @@ impl CaptureProcessor {
             }
         }
 
-        let Ok((_, header)) = parse_ike_header(body) else {
+        let Ok((body_after_header, header)) = parse_ike_header(body) else {
             return PacketOutcome::None;
         };
 
         let key = SessionKey {
             initiator_spi: header.initiator_spi.clone(),
         };
+
+        // Suppress retransmissions of recently completed sessions.
+        if let Some(completed_ts) = self.recently_completed.get(&key) {
+            if ts - *completed_ts < 10.0 {
+                return PacketOutcome::None;
+            } else {
+                drop(completed_ts);
+                self.recently_completed.remove(&key);
+            }
+        }
 
         // Layer 2/3 fields to be recorded into the session state.
         let ike_ver = header.ike_version();
@@ -308,14 +357,11 @@ impl CaptureProcessor {
         {
             let mut entry = self.sessions.entry(key.clone()).or_insert_with(|| {
                 SessionState::new(
-                    SessionKey {
-                        initiator_spi: header.initiator_spi.clone(),
-                    },
                     &header,
                     ip_version,
                     ts,
-                    src.clone(),
-                    dst.clone(),
+                    crate::format_ip(src, ip_version),
+                    crate::format_ip(dst, ip_version),
                 )
             });
             let state = entry.value_mut();
@@ -327,8 +373,8 @@ impl CaptureProcessor {
             state.last_message_id = header.message_id;
             state.last_message_ts = ts;
 
-            // Track inter-packet deltas.
-            if !state.packet_deltas_ms.is_empty() || state.packet_deltas_ms.capacity() > 0 {
+            // Track inter-packet deltas (bounded to prevent memory exhaustion).
+            if state.packet_deltas_ms.len() < 100 {
                 let delta = (ts - state.last_ts) * 1000.0;
                 state.packet_deltas_ms.push(delta);
             }
@@ -346,7 +392,6 @@ impl CaptureProcessor {
             }
 
             // Parse payload chain by version.
-            let body_after_header = &body[28..];
             match ike_ver {
                 2 => {
                     if let Ok(res) = walk_v2_payloads(header.next_payload, body_after_header, header.length) {
@@ -354,7 +399,7 @@ impl CaptureProcessor {
                             state.proposals = res.proposals;
                         }
                         if let Some(lifetime) = res.sa_lifetime_seconds {
-                            if exchange == 36 {
+                            if exchange == EXCH_V2_CHILD {
                                 state.child_sa_lifetime_seconds = Some(lifetime);
                             } else {
                                 state.sa_lifetime_seconds = Some(lifetime);
@@ -376,7 +421,7 @@ impl CaptureProcessor {
                             state.nat_traversal = true;
                         }
                         // PFS: CREATE_CHILD_SA with a DH transform in proposals.
-                        if exchange == 36 {
+                        if exchange == EXCH_V2_CHILD {
                             state.pfs_enabled = Some(state
                                 .proposals
                                 .iter()
@@ -416,6 +461,7 @@ impl CaptureProcessor {
         };
         if complete {
             if let Some((_, done)) = self.sessions.remove(&key) {
+                self.recently_completed.insert(key, ts);
                 return PacketOutcome::IKE(done.to_event());
             }
         }
@@ -425,8 +471,8 @@ impl CaptureProcessor {
 
     fn process_esp(
         &self,
-        src: String,
-        dst: String,
+        src: [u8; 16],
+        dst: [u8; 16],
         ip_version: u8,
         payload: &[u8],
         ts: f64,
@@ -446,11 +492,11 @@ impl CaptureProcessor {
 
         let key = FlowKey {
             spi,
-            src_ip: src.clone(),
-            dst_ip: dst.clone(),
+            src_ip: src,
+            dst_ip: dst,
         };
         let flow_id = Uuid::new_v4().to_string();
-        let is_outbound = true; // src is the flow's src by construction
+        let is_outbound = true;
         let size = payload.len() as u32;
 
         if let Some(emitted) = self.flows.record_packet(
@@ -515,14 +561,14 @@ fn wall_clock_secs() -> f64 {
 /// An IP frame extracted from an Ethernet frame.
 enum IpFrame {
     V4 {
-        src: String,
-        dst: String,
+        src: [u8; 4],
+        dst: [u8; 4],
         proto: u8,
         payload: Vec<u8>,
     },
     V6 {
-        src: String,
-        dst: String,
+        src: [u8; 16],
+        dst: [u8; 16],
         proto: u8,
         payload: Vec<u8>,
     },
@@ -565,14 +611,14 @@ fn ipv4(packet: &[u8]) -> Option<IpFrame> {
         return None;
     }
     let proto = packet[9];
-    let src = format!(
-        "{}.{}.{}.{}",
-        packet[12], packet[13], packet[14], packet[15]
-    );
-    let dst = format!(
-        "{}.{}.{}.{}",
-        packet[16], packet[17], packet[18], packet[19]
-    );
+    // Skip string formatting for non-VPN protocols (UDP=17, ESP=50, AH=51)
+    if proto != 17 && proto != 50 && proto != 51 {
+        return None;
+    }
+    let mut src = [0u8; 4];
+    src.copy_from_slice(&packet[12..16]);
+    let mut dst = [0u8; 4];
+    dst.copy_from_slice(&packet[16..20]);
     Some(IpFrame::V4 {
         src,
         dst,
@@ -586,8 +632,6 @@ fn ipv6(packet: &[u8]) -> Option<IpFrame> {
         return None;
     }
     let mut next_header = packet[6];
-    let src = format_ipv6(&packet[8..24]);
-    let dst = format_ipv6(&packet[24..40]);
     let mut offset = 40;
 
     // Walk through IPv6 extension headers (RFC 8200)
@@ -619,6 +663,16 @@ fn ipv6(packet: &[u8]) -> Option<IpFrame> {
             _ => break,
         }
     }
+
+    // Skip formatting for non-VPN protocols
+    if next_header != 17 && next_header != 50 && next_header != 51 {
+        return None;
+    }
+
+    let mut src = [0u8; 16];
+    src.copy_from_slice(&packet[8..24]);
+    let mut dst = [0u8; 16];
+    dst.copy_from_slice(&packet[24..40]);
 
     Some(IpFrame::V6 {
         src,

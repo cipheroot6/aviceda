@@ -1,3 +1,7 @@
+
+from logger import setup_logger
+logger = setup_logger(__name__)
+
 """PyTorch CNN training (plan.md §6, Phase 3).
 
 ⚠ Runs on **Kaggle**, NOT locally — do not `pip install torch` in this venv.

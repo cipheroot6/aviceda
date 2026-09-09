@@ -31,14 +31,14 @@ export function RiskGauge({ score, className, size = 200 }: RiskGaugeProps) {
     label = "WARN";
   }
 
-  const chartData = [
-    { name: "Risk", value: animatedScore * 100 },
-    { name: "Remaining", value: (1 - animatedScore) * 100 }
-  ];
+  const chartData = {
+    Risk: animatedScore * 100,
+    Remaining: (1 - animatedScore) * 100
+  };
 
-  const colors = (index: number, item: any) => {
-    // If the slice is 'Remaining', make the particles invisible
-    if (item && item.name === "Remaining") return "#00000000";
+  const colors = (index: number) => {
+    // index 0 is Risk, index 1 is Remaining
+    if (index === 1) return "transparent";
     return particleColor;
   };
 
@@ -57,7 +57,7 @@ export function RiskGauge({ score, className, size = 200 }: RiskGaugeProps) {
       </div>
       <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
         <span className="text-4xl font-bold font-mono tracking-tighter">
-          {(animatedScore * 100).toFixed(0)}
+          {(animatedScore * 100).toFixed(0)}<span className="text-xl text-muted-foreground">/100</span>
         </span>
         <span className={cn("text-sm font-semibold tracking-widest", colorClass)}>
           {label}

@@ -5,6 +5,7 @@ import { Upload as UploadIcon, File, AlertCircle, CheckCircle2 } from "lucide-re
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
+import { API_BASE } from "@/lib/api";
 
 export default function UploadPage() {
   const [isDragging, setIsDragging] = useState(false);
@@ -60,13 +61,14 @@ export default function UploadPage() {
     formData.append("file", file);
 
     try {
-      const response = await fetch("http://localhost:8000/upload", {
+      const response = await fetch(`${API_BASE}/upload`, {
         method: "POST",
         body: formData,
       });
 
       if (!response.ok) {
-        throw new Error("Failed to upload PCAP file.");
+        const errorData = await response.json().catch(() => null);
+        throw new Error(errorData?.detail || errorData?.error || `Upload failed (${response.status})`);
       }
 
       const data = await response.json();
@@ -109,6 +111,9 @@ export default function UploadPage() {
           </CardHeader>
           <CardContent>
             <div
+              role="button"
+              tabIndex={0}
+              aria-label={file ? `Selected file: ${file.name}` : "Drop zone for PCAP file upload, or click to browse"}
               className={cn(
                 "relative flex flex-col items-center justify-center p-12 mt-2 border-2 border-dashed rounded-lg transition-colors duration-200",
                 isDragging ? "border-primary bg-primary/5" : "border-border hover:bg-muted/30"
@@ -116,6 +121,13 @@ export default function UploadPage() {
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  const input = e.currentTarget.querySelector('input[type="file"]') as HTMLInputElement;
+                  input?.click();
+                }
+              }}
             >
               <input
                 type="file"

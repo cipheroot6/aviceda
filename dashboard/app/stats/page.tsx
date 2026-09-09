@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { BarChart3, PieChart as PieChartIcon, FilterX } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { ParticleChart } from "@/components/ParticleChart";
+import { API_BASE } from "@/lib/api";
 
 interface StatsData {
   traffic_distribution: { name: string; value: number }[];
@@ -36,7 +37,7 @@ const fallbackData: StatsData = {
   ]
 };
 
-const COLORS = ['#2EC4B6', '#3b82f6', '#8b5cf6', '#F4A261', '#E63946', '#94a3b8'];
+const COLORS = ['hsl(var(--chart-1))', 'hsl(var(--chart-2))', 'hsl(var(--chart-3))', 'hsl(var(--chart-4))', 'hsl(var(--chart-5))', 'hsl(var(--muted-foreground))'];
 
 export default function StatsPage() {
   const [data, setData] = useState<StatsData | null>(null);
@@ -56,18 +57,18 @@ export default function StatsPage() {
           const sessionIds = JSON.parse(storedIds);
           if (Array.isArray(sessionIds) && sessionIds.length > 0) {
             if (active) setIsFiltered(true);
-            res = await fetch("http://localhost:8000/stats/batch", {
+            res = await fetch(`${API_BASE}/stats/batch`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ session_ids: sessionIds }),
             });
           } else {
             if (active) setIsFiltered(false);
-            res = await fetch("http://localhost:8000/stats");
+            res = await fetch(`${API_BASE}/stats`);
           }
         } else {
           if (active) setIsFiltered(false);
-          res = await fetch("http://localhost:8000/stats");
+          res = await fetch(`${API_BASE}/stats`);
         }
 
         if (!res.ok) throw new Error("Failed to fetch");
@@ -133,7 +134,7 @@ export default function StatsPage() {
             <ParticleChart
               className="w-full h-full"
               type="donut"
-              data={data.traffic_distribution || []}
+              data={(data.traffic_distribution || []).reduce((acc, curr) => ({ ...acc, [curr.name]: curr.value }), {})}
               colors={COLORS}
               legendPosition="right"
               particleBloom={0.8}
@@ -152,7 +153,7 @@ export default function StatsPage() {
               className="w-full h-full"
               type="bar"
               horizontal={true}
-              data={data.dh_groups || []}
+              data={(data.dh_groups || []).reduce((acc, curr) => ({ ...acc, [curr.name]: curr.value }), {})}
               colors={['#2EC4B6']}
               showLegend={false}
               particleBloom={0.8}
@@ -170,7 +171,7 @@ export default function StatsPage() {
             <ParticleChart
               className="w-full h-full"
               type="bar"
-              data={data.cipher_modes || []}
+              data={(data.cipher_modes || []).reduce((acc, curr) => ({ ...acc, [curr.name]: curr.value }), {})}
               colors={['#3b82f6']}
               showLegend={false}
               particleBloom={0.8}

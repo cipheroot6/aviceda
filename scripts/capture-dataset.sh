@@ -3,6 +3,8 @@
 # Usage: ./capture-dataset.sh [samples_per_class]
 
 set -euo pipefail
+TCDUMP_PID=""
+trap '[ -n "$TCPDUMP_PID" ] && kill "$TCPDUMP_PID" 2>/dev/null || true' EXIT INT TERM
 
 if [ "$EUID" -ne 0 ]; then
   echo "Please run as root (or with sudo) because we need to run 'ip netns exec' and 'tcpdump'."
@@ -40,8 +42,8 @@ for traffic_class in "${CLASSES[@]}"; do
         sleep 1
         
         # Kill tcpdump
-        kill $TCPDUMP_PID
-        wait $TCPDUMP_PID 2>/dev/null || true
+        kill "$TCPDUMP_PID"
+        wait "$TCPDUMP_PID" 2>/dev/null || true
         
         echo "  -> Saved $PCAP_FILE ($i/$SAMPLES)"
     done

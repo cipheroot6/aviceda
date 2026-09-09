@@ -22,8 +22,8 @@ pkill -f 'uvicorn main:app' 2>/dev/null || true
 sleep 1
 
 clear_leftovers() {
-  sudo rm -rf "$ROOT"/.venv/lib/python*/site-packages/~*_parser \
-              "$ROOT"/.venv/lib/python*/site-packages/~*_parser-*.dist-info 2>/dev/null || true
+  find "$ROOT"/.venv/lib/ -maxdepth 3 -name '~*_parser' -type d -exec sudo rm -rf {} + 2>/dev/null || true
+  find "$ROOT"/.venv/lib/ -maxdepth 3 -name '~*_parser-*.dist-info' -type d -exec sudo rm -rf {} + 2>/dev/null || true
 }
 
 echo "[+] Building vpn_parser (maturin develop --release)..."

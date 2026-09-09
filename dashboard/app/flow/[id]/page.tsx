@@ -6,6 +6,7 @@ import { ArrowLeft, Activity, Network, BarChart } from "lucide-react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { API_BASE } from "@/lib/api";
 
 interface FlowData {
   flow_id: string;
@@ -28,7 +29,7 @@ export default function FlowDetailPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch(`http://localhost:8000/flows/${id}`)
+    fetch(`${API_BASE}/flows/${id}`)
       .then((res) => {
         if (!res.ok) throw new Error("Not found");
         return res.json();

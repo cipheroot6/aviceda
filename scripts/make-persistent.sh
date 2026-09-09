@@ -12,21 +12,29 @@ SERVICE_FILE="/etc/systemd/system/vpn-analyzer-netns.service"
 # Get the absolute path to the repository root
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+SCRIPTS_DIR="/opt/vpn-analyzer/scripts"
+
+echo "[+] Copying scripts to root-owned directory..."
+mkdir -p "$SCRIPTS_DIR"
+cp "$ROOT_DIR/scripts/setup-netns.sh" "$SCRIPTS_DIR/"
+cp "$ROOT_DIR/scripts/setup-ipsec.sh" "$SCRIPTS_DIR/"
+chown -R root:root "$SCRIPTS_DIR"
+chmod -R 755 "$SCRIPTS_DIR"
+
 echo "[+] Creating systemd service at $SERVICE_FILE..."
 
-cat << EOF > "$SERVICE_FILE"
+cat <<EOF > "$SERVICE_FILE"
 [Unit]
 Description=VPN Analyzer Network Namespaces & IPsec Setup
 After=network.target
 
 [Service]
 Type=oneshot
-# Run the namespace setup first
-ExecStart=/bin/bash $ROOT_DIR/scripts/setup-netns.sh
-# Then run the IPsec setup
-ExecStartPost=/bin/bash $ROOT_DIR/scripts/setup-ipsec.sh
-# Keep the service marked as "active" even though it's a one-shot script
+ExecStart=/bin/bash $SCRIPTS_DIR/setup-netns.sh
+ExecStartPost=/bin/bash $SCRIPTS_DIR/setup-ipsec.sh
 RemainAfterExit=yes
+ProtectHome=read-only
+ProtectSystem=full
 
 [Install]
 WantedBy=multi-user.target

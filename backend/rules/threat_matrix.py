@@ -1,6 +1,10 @@
 """Threat Matrix Builder — maps rule hits to MITRE-ATT&CK-style IPsec tactics."""
 
 from __future__ import annotations
+
+from logger import setup_logger
+logger = setup_logger(__name__)
+
 from typing import Any
 
 # Mapping of Tactic to a list of Rule IDs

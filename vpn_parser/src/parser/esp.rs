@@ -55,8 +55,8 @@ pub fn parse_esp_header(input: &[u8]) -> IResult<&[u8], ESPHeader> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FlowKey {
     pub spi: u32,
-    pub src_ip: String,
-    pub dst_ip: String,
+    pub src_ip: [u8; 16],
+    pub dst_ip: [u8; 16],
 }
 
 /// Accumulated state for a single ESP/AH flow.
@@ -167,11 +167,10 @@ impl FlowAccumulator {
         timestamp: String,
     ) -> Option<EmittedFlow> {
         let spi = key.spi;
-        let src_ip = key.src_ip.clone();
-        let dst_ip = key.dst_ip.clone();
-        let remove_key = key.clone();
-        let mut entry = self.flows.entry(key).or_insert_with(|| {
-            FlowState::new(flow_id, spi, src_ip, dst_ip, ip_version, ts)
+        let mut entry = self.flows.entry(key.clone()).or_insert_with(|| {
+            let src_str = crate::format_ip(key.src_ip, ip_version);
+            let dst_str = crate::format_ip(key.dst_ip, ip_version);
+            FlowState::new(flow_id, spi, src_str, dst_str, ip_version, ts)
         });
         let state = entry.value_mut();
         state.record(size, ts, seq, is_outbound);
@@ -182,8 +181,13 @@ impl FlowAccumulator {
                 state: state.clone(),
                 reason: EmitReason::PacketCount,
             };
-            drop(entry);
-            self.flows.remove(&remove_key);
+            // Reset counters but keep identity for the next window
+            state.pkt_count = 0;
+            state.byte_count = 0;
+            state.pkt_sizes.clear();
+            state.inter_arrival_ms.clear();
+            state.replay_seq_seen.clear();
+            state.first_ts = state.last_ts;
             return Some(emitted);
         }
         None
@@ -234,10 +238,12 @@ mod tests {
     use super::*;
 
     fn key(spi: u32) -> FlowKey {
+        let mut src = [0u8; 16]; src[12..16].copy_from_slice(&[10, 0, 0, 1]);
+        let mut dst = [0u8; 16]; dst[12..16].copy_from_slice(&[10, 0, 0, 2]);
         FlowKey {
             spi,
-            src_ip: "10.0.0.1".to_string(),
-            dst_ip: "10.0.0.2".to_string(),
+            src_ip: src,
+            dst_ip: dst,
         }
     }
 
@@ -277,8 +283,7 @@ mod tests {
         assert_eq!(e.state.byte_count, 100 * EMIT_PACKET_COUNT);
         assert_eq!(e.state.outbound_pkts, EMIT_PACKET_COUNT);
         assert_eq!(e.state.inbound_pkts, 0);
-        // Flow should be removed after emission.
-        assert!(acc.flows.is_empty());
+        assert_eq!(acc.flows.len(), 1);
     }
 
     #[test]

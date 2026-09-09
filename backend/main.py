@@ -7,17 +7,36 @@ Routes (plan_rust.md §4.9): /upload, /capture/start, /capture/stop,
 
 from __future__ import annotations
 
+from logger import setup_logger
+logger = setup_logger(__name__)
+
+
 import asyncio
-import logging
 import shutil
 import tempfile
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect, Request
+from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect, Request, Depends
 from fastapi.responses import Response, HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+import os
+import time
+from collections import defaultdict
+
+_rate_limits: dict[str, list[float]] = defaultdict(list)
+RATE_LIMIT_WINDOW = 60  # seconds
+RATE_LIMIT_MAX_REQUESTS = 30  # per window
+
+async def _check_rate_limit(request: Request) -> None:
+    """Simple in-memory rate limiter."""
+    client_ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    _rate_limits[client_ip] = [t for t in _rate_limits[client_ip] if now - t < RATE_LIMIT_WINDOW]
+    if len(_rate_limits[client_ip]) >= RATE_LIMIT_MAX_REQUESTS:
+        raise HTTPException(status_code=429, detail="Rate limit exceeded")
+    _rate_limits[client_ip].append(now)
 
 import ws
 import report
@@ -60,22 +79,23 @@ async def lifespan(_: FastAPI):
         try:
             await asyncio.to_thread(vpn_parser.start_live_capture, "br-vpn", on_session, on_flow)
             _capture_active = True
-            print("Capture started on br-vpn automatically")
+            logger.info("Capture started on br-vpn automatically")
         except Exception as e:
-            print(f"Failed to auto-start capture on br-vpn: {e}")
+            logger.error(f"Failed to auto-start capture on br-vpn: {e}")
 
     try:
         yield
     finally:
         if _capture_task is not None:
             _capture_task.cancel()
+        await db.close_db()
 
 
 app = FastAPI(title="VPN Analyser Backend", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://localhost:3000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -83,10 +103,10 @@ app.add_middleware(
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    logging.exception(f"Unhandled error on {request.method} {request.url}")
+    logger.exception(f"Unhandled error on {request.method} {request.url}")
     return JSONResponse(
         status_code=500,
-        content={"error": "Internal server error", "detail": str(exc)},
+        content={"error": "Internal server error"},
     )
 
 
@@ -223,9 +243,13 @@ async def _capture_worker() -> None:
                 await process_session(payload)
             elif kind == "flow":
                 await process_flow(payload)
-        except Exception:
+        except Exception as e:
             # Ingestion must never crash the worker; log and continue.
-            logging.exception("Error processing capture event")
+            try:
+                identifier = payload.session_id if kind == "session" else payload.flow_id
+            except AttributeError:
+                identifier = str(payload)
+            logger.exception(f"Error processing capture event (kind={kind}, id={identifier}): {e}")
         finally:
             _capture_queue.task_done()
 
@@ -234,7 +258,7 @@ async def _capture_worker() -> None:
 # Routes
 # ---------------------------------------------------------------------------
 @app.post("/upload")
-async def upload_pcap(file: UploadFile = File(...)) -> dict[str, Any]:
+async def upload_pcap(request: Request, file: UploadFile = File(...), _: None = Depends(_check_rate_limit)) -> dict[str, Any]:
     """Upload a .pcap, parse it via vpn_parser, and process all sessions/flows."""
     if vpn_parser is None:
         raise HTTPException(status_code=503, detail="vpn_parser extension not available")
@@ -248,10 +272,21 @@ async def upload_pcap(file: UploadFile = File(...)) -> dict[str, Any]:
     try:
         sessions, flows = await asyncio.to_thread(vpn_parser.parse_pcap, path)
     except Exception as e:
+        logger.exception(f"Failed to parse pcap file {path}: {e}")
         raise HTTPException(status_code=400, detail=f"Failed to parse pcap file: {e}")
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
 
-    processed_sessions = [await process_session(s) for s in sessions]
-    processed_flows = [await process_flow(f) for f in flows]
+    try:
+        processed_sessions = [await process_session(s) for s in sessions]
+        processed_flows = [await process_flow(f) for f in flows]
+    except Exception as e:
+        logger.exception(f"Failed to process pcap records: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to process records: {e}")
+        
     return {
         "sessions": len(processed_sessions), 
         "flows": len(processed_flows),
@@ -260,7 +295,7 @@ async def upload_pcap(file: UploadFile = File(...)) -> dict[str, Any]:
 
 
 @app.post("/capture/start")
-async def capture_start(req: CaptureStartRequest) -> dict[str, Any]:
+async def capture_start(req: CaptureStartRequest, request: Request = None, _: None = Depends(_check_rate_limit)) -> dict[str, Any]:
     """Start live capture on an interface; callbacks enqueue into the pipeline."""
     global _capture_active
     if vpn_parser is None:
@@ -276,25 +311,35 @@ async def capture_start(req: CaptureStartRequest) -> dict[str, Any]:
     def on_flow(flow_obj: Any) -> None:
         loop.call_soon_threadsafe(_capture_queue.put_nowait, ("flow", flow_obj))
 
-    await asyncio.to_thread(
-        vpn_parser.start_live_capture,
-        interface=req.interface,
-        on_session=on_session,
-        on_flow=on_flow,
-    )
-    _capture_active = True
-    return {"status": "started", "interface": req.interface}
+    try:
+        await asyncio.to_thread(
+            vpn_parser.start_live_capture,
+            interface=req.interface,
+            on_session=on_session,
+            on_flow=on_flow,
+        )
+        _capture_active = True
+        logger.info(f"Live capture started on interface {req.interface}")
+        return {"status": "started", "interface": req.interface}
+    except Exception as e:
+        logger.exception(f"Failed to start live capture on {req.interface}: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to start capture: {e}")
 
 
 @app.post("/capture/stop")
-async def capture_stop() -> dict[str, Any]:
+async def capture_stop(_: None = Depends(_check_rate_limit)) -> dict[str, Any]:
     """Stop the live capture."""
     global _capture_active
     if vpn_parser is None:
         raise HTTPException(status_code=503, detail="vpn_parser extension not available")
-    await asyncio.to_thread(vpn_parser.stop_capture)
-    _capture_active = False
-    return {"status": "stopped"}
+    try:
+        await asyncio.to_thread(vpn_parser.stop_capture)
+        _capture_active = False
+        logger.info("Live capture stopped")
+        return {"status": "stopped"}
+    except Exception as e:
+        logger.exception(f"Failed to stop live capture: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to stop capture: {e}")
 
 
 @app.websocket("/ws/stream")
@@ -346,7 +391,7 @@ class BatchStatsRequest(BaseModel):
 
 
 @app.post("/stats/batch")
-async def stats_batch(req: BatchStatsRequest) -> dict[str, Any]:
+async def stats_batch(req: BatchStatsRequest, _: None = Depends(_check_rate_limit)) -> dict[str, Any]:
     return await db.get_stats_for_sessions(req.session_ids)
 
 
@@ -382,7 +427,7 @@ async def get_batch_report_pdf():
     sessions = await db.list_sessions(limit=1)
     if not sessions:
         raise HTTPException(status_code=404, detail="no sessions found for batch report")
-    pdf_bytes = report.generate_technical_pdf(sessions[0])
+    pdf_bytes = await asyncio.to_thread(report.generate_technical_pdf, sessions[0])
     return Response(content=pdf_bytes, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=batch_report.pdf"})
 
 
@@ -391,7 +436,7 @@ async def get_executive_report_pdf(session_id: str):
     row = await db.get_session(session_id)
     if row is None:
         raise HTTPException(status_code=404, detail="session not found")
-    pdf_bytes = report.generate_executive_pdf(row)
+    pdf_bytes = await asyncio.to_thread(report.generate_executive_pdf, row)
     return Response(content=pdf_bytes, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=executive_{session_id}.pdf"})
 
 
@@ -400,7 +445,7 @@ async def get_technical_report_pdf(session_id: str):
     row = await db.get_session(session_id)
     if row is None:
         raise HTTPException(status_code=404, detail="session not found")
-    pdf_bytes = report.generate_technical_pdf(row)
+    pdf_bytes = await asyncio.to_thread(report.generate_technical_pdf, row)
     return Response(content=pdf_bytes, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=technical_{session_id}.pdf"})
 
 
@@ -409,5 +454,5 @@ async def get_report_html(session_id: str):
     row = await db.get_session(session_id)
     if row is None:
         raise HTTPException(status_code=404, detail="session not found")
-    html_content = report.generate_html_report(row)
+    html_content = await asyncio.to_thread(report.generate_html_report, row)
     return HTMLResponse(content=html_content)

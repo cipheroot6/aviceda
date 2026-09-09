@@ -10,6 +10,10 @@ remains functional. When present, onnxruntime performs local CPU inference.
 
 from __future__ import annotations
 
+from logger import setup_logger
+logger = setup_logger(__name__)
+
+
 from pathlib import Path
 from typing import Any
 
@@ -67,11 +71,13 @@ def infer_a(session: dict[str, Any]) -> dict[str, Any]:
     probs = np.asarray(output).reshape(-1)
     label_idx = int(np.argmax(probs))
     labels = ("benign", "suspicious", "malicious")
-    return {
+    result = {
         "anomaly_score": float(probs[label_idx]),
         "label": labels[label_idx] if label_idx < len(labels) else _PLACEHOLDER_LABEL,
         "confidence": float(probs[label_idx]),
     }
+    logger.debug(f"Model A (IKE) inference: {result}")
+    return result
 
 
 def infer_b(flow: dict[str, Any]) -> dict[str, Any]:
@@ -86,7 +92,7 @@ def infer_b(flow: dict[str, Any]) -> dict[str, Any]:
         return {
             "traffic_type": "WebBrowsing",
             "confidence": 0.5,
-            "distribution": {cls: 0.0 for cls in TRAFFIC_CLASSES},
+            "distribution": {cls: (1.0 / len(TRAFFIC_CLASSES)) for cls in TRAFFIC_CLASSES},
         }
 
     features_list = extract_esp_features(flow)
@@ -110,13 +116,27 @@ def infer_b(flow: dict[str, Any]) -> dict[str, Any]:
     else:
         # Standard tensor array format
         probs = np.asarray(raw_probs).reshape(-1)
-    
+
+    # Validate output shape
+    if len(probs) < len(TRAFFIC_CLASSES):
+        logger.warning(f"Model B output has {len(probs)} classes, expected {len(TRAFFIC_CLASSES)}")
+        probs = np.pad(probs, (0, len(TRAFFIC_CLASSES) - len(probs)))
+    elif len(probs) > len(TRAFFIC_CLASSES):
+        probs = probs[:len(TRAFFIC_CLASSES)]
+
     label_idx = int(np.argmax(probs))
-    return {
+    confidence = float(probs[label_idx])
+    if confidence > 1.0 or confidence < 0.0:
+        logger.warning(f"Model output has invalid confidence {confidence}, clamping")
+        confidence = max(0.0, min(1.0, confidence))
+
+    result = {
         "traffic_type": TRAFFIC_CLASSES[label_idx] if label_idx < len(TRAFFIC_CLASSES) else "WebBrowsing",
-        "confidence": float(probs[label_idx]),
+        "confidence": confidence,
         "distribution": {cls: float(p) for cls, p in zip(TRAFFIC_CLASSES, probs)},
     }
+    logger.debug(f"Model B (ESP) inference: type={result['traffic_type']}, conf={result['confidence']:.3f}")
+    return result
 
 
 
@@ -154,10 +174,22 @@ def infer_c(flow: dict[str, Any]) -> dict[str, Any]:
         probs = np.array([prob_dict.get(i, prob_dict.get(str(i), 0.0)) for i in range(len(modes))])
     else:
         probs = np.asarray(raw_probs).reshape(-1)
+
+    # Validate output shape
+    if len(probs) < len(modes):
+        logger.warning(f"Model C output has {len(probs)} classes, expected {len(modes)}")
+        probs = np.pad(probs, (0, len(modes) - len(probs)))
+    elif len(probs) > len(modes):
+        probs = probs[:len(modes)]
         
     label_idx = int(np.argmax(probs))
+    confidence = float(probs[label_idx])
+    if confidence > 1.0 or confidence < 0.0:
+        logger.warning(f"Model output has invalid confidence {confidence}, clamping")
+        confidence = max(0.0, min(1.0, confidence))
+
     return {
         "likely_cipher_mode": modes[label_idx] if label_idx < len(modes) else "AES-GCM",
         "likely_key_length_class": "256-bit",  # Model C could output a tuple, simplifying here
-        "confidence": float(probs[label_idx]),
+        "confidence": confidence,
     }

@@ -6,6 +6,7 @@ import { FileText, Download, Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { SessionTable, Session } from "@/components/SessionTable";
+import { API_BASE } from "@/lib/api";
 
 import { useToast } from "@/components/ui/toast-context";
 
@@ -18,7 +19,7 @@ export default function ReportsPage() {
   useEffect(() => {
     const fetchSessions = async () => {
       try {
-        const res = await fetch("http://localhost:8000/sessions?limit=50");
+        const res = await fetch(`${API_BASE}/sessions?limit=50`);
         const data = await res.json();
         if (data.items) {
           setSessions(data.items);
@@ -34,7 +35,7 @@ export default function ReportsPage() {
 
   const downloadBatchReport = async () => {
     try {
-      const res = await fetch("http://localhost:8000/report/batch/pdf");
+      const res = await fetch(`${API_BASE}/report/batch/pdf`);
       if (!res.ok) {
         const err = await res.json();
         toast({

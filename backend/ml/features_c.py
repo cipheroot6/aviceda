@@ -1,3 +1,7 @@
+
+from logger import setup_logger
+logger = setup_logger(__name__)
+
 import numpy as np
 from typing import Any
 
@@ -42,10 +46,10 @@ def extract_cipher_features(flow: dict[str, Any]) -> list[float]:
     avg_size = float(np.mean(arr)) / 1500.0
     
     # 9: Entropy
-    hist, _ = np.histogram(arr, bins=20, density=True)
+    hist, _ = np.histogram(arr, bins=20, density=False)
     hist = hist[hist > 0]
-    entropy = -np.sum(hist * np.log2(hist))
-    entropy = float(entropy) / 10.0 # roughly normalize
+    hist = hist / np.sum(hist)  # normalize to probabilities
+    entropy = -np.sum(hist * np.log2(hist)) if len(hist) > 0 else 0.0
     
     # 10: Large packet ratio
     large_ratio = float(np.sum(arr > 1200)) / n

@@ -14,6 +14,7 @@ const jetbrainsMono = JetBrains_Mono({
 
 import { Sidebar } from "@/components/Sidebar";
 import { ToastProvider } from "@/components/ui/toast-context";
+import { GlobalWebSocket } from "@/components/GlobalWebSocket";
 
 export const metadata: Metadata = {
   title: "VPN Analyzer",
@@ -27,10 +28,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      suppressHydrationWarning
       className={`dark ${inter.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
       <body className="flex h-full overflow-hidden bg-background">
+        <GlobalWebSocket />
         <ToastProvider>
           <Sidebar />
           <main className="flex-1 overflow-y-auto">

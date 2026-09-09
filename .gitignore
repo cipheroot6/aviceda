@@ -39,6 +39,11 @@ build/
 dist/
 *.log
 *.sqlite3
+backend/db/vpn_analyzer.db
+backend/vpn.db
+*.db-journal
+*.db-wal
+*.db-shm
 
 # Testing & Coverage
 coverage/
