@@ -94,6 +94,8 @@ async def broadcast_flow_update(flow: dict[str, Any]) -> None:
             "dst_ip": flow.get("dst_ip"),
             "traffic_type": flow.get("traffic_type"),
             "confidence": flow.get("confidence"),
+            "cipher_mode": flow.get("cipher_mode"),
+            "cipher_confidence": flow.get("cipher_confidence"),
             "pkt_count": flow.get("pkt_count"),
             "byte_count": flow.get("byte_count"),
             "timestamp": flow.get("timestamp"),

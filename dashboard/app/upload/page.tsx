@@ -79,9 +79,9 @@ export default function UploadPage() {
 
       setSuccess(`Parsed ${data.sessions || 0} sessions and ${data.flows || 0} flows. Redirecting to Analytics...`);
       
-      // Wait a moment and then redirect to stats view
+      // Wait a moment and then redirect to AI Insights view
       setTimeout(() => {
-        router.push("/stats?upload=1");
+        router.push("/ai?upload=1");
       }, 2500);
 
     } catch (err: unknown) {
@@ -96,7 +96,7 @@ export default function UploadPage() {
   };
 
   return (
-    <div className="flex flex-col h-full bg-background p-6 space-y-6">
+    <div className="flex flex-col bg-background p-6 space-y-6">
       <div className="flex flex-col space-y-2">
         <h1 className="text-3xl font-bold tracking-tight">Upload PCAP</h1>
         <p className="text-muted-foreground">Upload a packet capture file for static analysis.</p>

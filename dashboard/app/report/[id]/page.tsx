@@ -11,7 +11,7 @@ import { API_BASE } from "@/lib/api";
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 
-// Ensure the pdfjs worker is loaded correctly for Next.js App Router (air-gapped local fallback)
+// Ensure the pdfjs worker is loaded locally for Next.js App Router (strictly air-gapped, no CDN)
 pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 
 export default function ReportPage() {
@@ -36,7 +36,7 @@ export default function ReportPage() {
   }
 
   return (
-    <div className="flex flex-col h-full bg-background p-6 space-y-6 max-w-7xl mx-auto w-full">
+    <div className="flex flex-col bg-background p-6 space-y-6 max-w-7xl mx-auto w-full">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="flex flex-col space-y-2">
           <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">

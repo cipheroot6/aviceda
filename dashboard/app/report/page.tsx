@@ -70,7 +70,7 @@ export default function ReportsPage() {
   };
 
   return (
-    <div className="flex flex-col h-full bg-background p-6 space-y-6 max-w-7xl mx-auto w-full">
+    <div className="flex flex-col bg-background p-6 space-y-6 max-w-7xl mx-auto w-full">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="flex flex-col space-y-2">
           <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
@@ -92,7 +92,7 @@ export default function ReportsPage() {
         </div>
       </div>
 
-      <Card className="bg-card flex-1 min-h-[500px] flex flex-col">
+      <Card className="bg-card min-h-[500px]">
         <CardHeader>
           <CardTitle className="text-lg">Recent Sessions</CardTitle>
           <CardDescription>Select a session below to view its detailed report.</CardDescription>

@@ -5,7 +5,7 @@ import { RiskGauge } from "@/components/RiskGauge";
 import { SessionTable, Session } from "@/components/SessionTable";
 import { Activity, Zap, ShieldAlert, AlertTriangle, PieChart as PieChartIcon, Network, ShieldCheck } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { ParticleChart } from "@/components/ParticleChart";
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, Legend } from "recharts";
 
 interface Alert {
   id: string;
@@ -14,7 +14,7 @@ interface Alert {
   timestamp: string;
 }
 
-const COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#8b5cf6', '#ec4899', '#a1a1aa'];
+const COLORS = ['#ffffff', '#e5e5e5', '#cccccc', '#b3b3b3', '#999999', '#808080'];
 
 export default function Home() {
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -60,10 +60,21 @@ export default function Home() {
               (session.src_ip === data.dst_ip && session.dst_ip === data.src_ip);
             
             if (isMatch) {
+              const currentFlows = session.flows || [];
+              const flowIndex = currentFlows.findIndex(f => f.flow_id === data.flow_id);
+              let newFlows = [...currentFlows];
+              
+              if (flowIndex >= 0) {
+                newFlows[flowIndex] = { ...newFlows[flowIndex], ...data };
+              } else {
+                newFlows.push(data);
+              }
+              
               return {
                 ...session,
                 traffic_type: data.traffic_type,
-                traffic_confidence: data.confidence
+                traffic_confidence: data.confidence,
+                flows: newFlows
               };
             }
             return session;
@@ -82,11 +93,12 @@ export default function Home() {
   const highRiskFlows = sessions.filter(s => s.risk_score >= 0.7).length;
 
   const trafficData = useMemo(() => {
-    return sessions.reduce((acc: Record<string, number>, s) => {
+    const counts = sessions.reduce((acc: Record<string, number>, s) => {
       const type = s.traffic_type || "Unknown";
       acc[type] = (acc[type] || 0) + 1;
       return acc;
     }, {});
+    return Object.entries(counts).map(([name, value]) => ({ name, value }));
   }, [sessions]);
 
   return (
@@ -165,15 +177,30 @@ export default function Home() {
             <CardDescription>Live traffic profiles</CardDescription>
           </CardHeader>
           <CardContent className="flex-1 min-h-[220px]">
-            {Object.keys(trafficData).length > 0 ? (
-              <ParticleChart
-                className="w-full h-full"
-                type="donut"
-                data={trafficData}
-                colors={COLORS}
-                legendPosition="right"
-                particleBloom={0.5}
-              />
+            {trafficData.length > 0 ? (
+              <div className="w-full h-full min-h-[220px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={trafficData}
+                      innerRadius={60}
+                      outerRadius={80}
+                      paddingAngle={5}
+                      dataKey="value"
+                      stroke="none"
+                    >
+                      {trafficData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <RechartsTooltip
+                      contentStyle={{ backgroundColor: '#09090b', border: '1px solid #27272a', color: '#fafafa', borderRadius: '6px' }}
+                      itemStyle={{ color: '#fafafa' }}
+                    />
+                    <Legend verticalAlign="middle" align="right" layout="vertical" wrapperStyle={{ color: '#fafafa', fontSize: '12px' }} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
             ) : (
               <div className="w-full h-full flex items-center justify-center text-sm text-muted-foreground">
                 Waiting for traffic data...

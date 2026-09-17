@@ -175,7 +175,7 @@ export default function MetadataPage() {
   if (!data) return null;
 
   return (
-    <div className="flex flex-col h-full bg-background p-6 space-y-6">
+    <div className="flex flex-col bg-background p-6 space-y-6">
       <div className="flex flex-col space-y-2">
         <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
           <Eye className="h-8 w-8 text-primary" /> Metadata Exposure

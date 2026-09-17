@@ -98,7 +98,7 @@ export default function ThreatMatrixPage() {
   }
 
   return (
-    <div className="flex flex-col h-full bg-background p-6 space-y-6">
+    <div className="flex flex-col bg-background p-6 space-y-6">
       <div className="flex flex-col space-y-2">
         <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
           <ShieldAlert className="h-8 w-8 text-primary" /> Threat Matrix

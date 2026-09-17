@@ -11,12 +11,42 @@ import {
   FileText
 } from "lucide-react";
 
-const navigation = [
-  { name: "Live Feed", href: "/", icon: Radio },
-  { name: "Stats", href: "/stats", icon: BarChart3 },
-  { name: "Threat Matrix", href: "/threat-matrix", icon: ShieldAlert },
-  { name: "Reports", href: "/report", icon: FileText },
-  { name: "Upload PCAP", href: "/upload", icon: Upload },
+type NavItem = { name: string; href: string; icon: any };
+type NavGroup = { label: string; items: NavItem[] };
+
+const navigationGroups: NavGroup[] = [
+  {
+    label: "OVERVIEW",
+    items: [
+      { name: "Live Feed", href: "/", icon: Radio },
+    ]
+  },
+  {
+    label: "SECURITY POSTURE",
+    items: [
+      { name: "Threat Matrix", href: "/threat-matrix", icon: ShieldAlert },
+      { name: "Metadata Exposure", href: "/metadata", icon: FileText },
+    ]
+  },
+  {
+    label: "AI ENGINES",
+    items: [
+      { name: "ML Insights", href: "/ai", icon: BarChart3 },
+    ]
+  },
+  {
+    label: "FORENSICS",
+    items: [
+      { name: "Historical Connections", href: "/connections", icon: Radio },
+    ]
+  },
+  {
+    label: "AUTOMATION",
+    items: [
+      { name: "Reports", href: "/report", icon: FileText },
+      { name: "Upload PCAP", href: "/upload", icon: Upload },
+    ]
+  }
 ];
 
 export function Sidebar() {
@@ -30,7 +60,7 @@ export function Sidebar() {
   }, []);
 
   return (
-    <div className="flex h-full w-56 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-4 py-6">
+    <div className="flex h-full w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-4 py-6 overflow-y-auto">
       <div className="flex items-center gap-3 px-2 mb-8">
         <ShieldAlert className="h-8 w-8 text-primary" />
         <span className="text-xl font-bold tracking-tight text-sidebar-foreground">
@@ -38,25 +68,32 @@ export function Sidebar() {
         </span>
       </div>
       
-      <nav className="flex flex-1 flex-col gap-1">
-        {navigation.map((item) => {
-          const isActive = pathname === item.href || (item.href !== "/" && pathname?.startsWith(item.href));
-          
-          return (
-            <Link
-              key={item.name}
-              href={item.href}
-              className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
-                isActive
-                  ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                  : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-              }`}
-            >
-              <item.icon className={`h-5 w-5 ${isActive ? "text-primary" : "text-muted-foreground"}`} />
-              {item.name}
-            </Link>
-          );
-        })}
+      <nav className="flex flex-1 flex-col gap-6">
+        {navigationGroups.map((group) => (
+          <div key={group.label} className="flex flex-col gap-1">
+            <h4 className="px-3 text-xs font-semibold text-muted-foreground tracking-wider mb-1">
+              {group.label}
+            </h4>
+            {group.items.map((item) => {
+              const isActive = pathname === item.href || (item.href !== "/" && pathname?.startsWith(item.href));
+              
+              return (
+                <Link
+                  key={item.name}
+                  href={item.href}
+                  className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                    isActive
+                      ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                      : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+                  }`}
+                >
+                  <item.icon className={`h-5 w-5 ${isActive ? "text-primary" : "text-muted-foreground"}`} />
+                  {item.name}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
       </nav>
       
       <div className="mt-auto border-t border-sidebar-border pt-4">

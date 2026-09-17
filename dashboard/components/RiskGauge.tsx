@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { ParticleChart } from "./ParticleChart";
+import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
 
 interface RiskGaugeProps {
   score: number; // 0 to 1
@@ -45,15 +45,27 @@ export function RiskGauge({ score, className, size = 200 }: RiskGaugeProps) {
   return (
     <div className={cn("relative flex flex-col items-center justify-center", className)} style={{ width: size, height: size }}>
       <div className="absolute inset-0" style={{ width: size, height: size }}>
-        <ParticleChart
-          className="w-full h-full"
-          type="donut"
-          data={chartData}
-          colors={colors}
-          showLegend={false}
-          particleBloom={0.8}
-          pie={{ center: 'none' }}
-        />
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie
+              data={[
+                { name: 'Risk', value: animatedScore * 100 },
+                { name: 'Remaining', value: Math.max(0, (1 - animatedScore) * 100) }
+              ]}
+              cx="50%"
+              cy="50%"
+              innerRadius={size * 0.35}
+              outerRadius={size * 0.45}
+              startAngle={225}
+              endAngle={-45}
+              dataKey="value"
+              stroke="none"
+            >
+              <Cell fill={particleColor} />
+              <Cell fill="#27272a" />
+            </Pie>
+          </PieChart>
+        </ResponsiveContainer>
       </div>
       <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
         <span className="text-4xl font-bold font-mono tracking-tighter">
