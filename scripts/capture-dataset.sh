@@ -3,6 +3,9 @@
 # Usage: ./capture-dataset.sh [samples_per_class]
 
 set -euo pipefail
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
 TCDUMP_PID=""
 trap '[ -n "$TCPDUMP_PID" ] && kill "$TCPDUMP_PID" 2>/dev/null || true' EXIT INT TERM
 

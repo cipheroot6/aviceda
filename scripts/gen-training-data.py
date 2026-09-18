@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import sys
 import os
+from pathlib import Path
+os.chdir(Path(__file__).resolve().parent.parent)
 import random
 import csv
 import copy

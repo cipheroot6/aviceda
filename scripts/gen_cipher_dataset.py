@@ -5,6 +5,8 @@ Simulates ESP packet sizes based on known cryptographic padding and overheads.
 """
 
 import os
+from pathlib import Path
+os.chdir(Path(__file__).resolve().parent.parent)
 import csv
 import random
 import numpy as np

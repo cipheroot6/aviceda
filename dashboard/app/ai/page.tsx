@@ -1,40 +1,39 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { BrainCircuit, PieChart as PieChartIcon, Activity, Key, Network } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { BrainCircuit, PieChart as PieChartIcon, Activity, Key, Network, Cpu, ShieldAlert, CheckCircle2 } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, Legend, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts';
+import { Badge } from "@/components/ui/badge";
 import { API_BASE } from "@/lib/api";
 
 interface StatsData {
+  session_count: number;
+  flow_count: number;
+  verdict_counts: {
+    SAFE: number;
+    WARN: number;
+    CRITICAL: number;
+  };
   traffic_distribution: { name: string; value: number }[];
   cipher_modes: { name: string; value: number }[];
+  dh_groups: { name: string; value: number }[];
 }
 
 const fallbackData: StatsData = {
-  traffic_distribution: [
-    { name: "VoIP", value: 35 },
-    { name: "VideoStream", value: 25 },
-    { name: "WebBrowsing", value: 20 },
-    { name: "Chat", value: 10 },
-    { name: "Email", value: 5 },
-    { name: "ICMP", value: 5 }
-  ],
-  cipher_modes: [
-    { name: "AES-GCM", value: 150 },
-    { name: "AES-CBC", value: 90 },
-    { name: "AES-CCM", value: 20 },
-    { name: "3DES", value: 10 },
-    { name: "DES", value: 5 }
-  ]
+  session_count: 0,
+  flow_count: 0,
+  verdict_counts: { SAFE: 0, WARN: 0, CRITICAL: 0 },
+  traffic_distribution: [],
+  cipher_modes: [],
+  dh_groups: []
 };
 
-const COLORS = ['#ffffff', '#e5e5e5', '#cccccc', '#b3b3b3', '#999999', '#808080'];
+const COLORS = ['#22c55e', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#64748b'];
 
 export default function AIEnginesPage() {
   const [data, setData] = useState<StatsData | null>(null);
   const [loading, setLoading] = useState(true);
-
   const [isFiltered, setIsFiltered] = useState(false);
 
   useEffect(() => {
@@ -91,145 +90,188 @@ export default function AIEnginesPage() {
     window.location.href = "/ai";
   };
 
-  if (loading) return <div className="p-6 text-muted-foreground font-mono">Loading AI Insights...</div>;
+  if (loading) return (
+    <div className="p-6 text-sm text-muted-foreground flex items-center gap-2">
+      <Cpu className="h-4 w-4 animate-pulse" /> Querying ML inference engines...
+    </div>
+  );
   if (!data) return null;
 
+  const totalInferences = data.session_count + data.flow_count;
+  const threatRatio = data.session_count > 0 ? ((data.verdict_counts.WARN + data.verdict_counts.CRITICAL) / data.session_count * 100).toFixed(1) : "0.0";
+
   return (
-    <div className="flex flex-col bg-background p-6 space-y-6">
-      <div className="flex items-start justify-between">
-        <div className="flex flex-col space-y-2">
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <BrainCircuit className="h-8 w-8 text-primary" /> ML Insights
+    <div className="flex flex-col bg-background p-4 space-y-4 h-full">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="flex flex-col space-y-1">
+          <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
+            <BrainCircuit className="h-6 w-6 text-primary" /> ML Inference Engines
           </h1>
-          <p className="text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {isFiltered 
               ? "Showing isolated AI inferences from the recently uploaded PCAP." 
-              : "Deep-learning inferences powering the behavioral anomaly detection and ESP flow classifications."}
+              : "Global aggregate outputs from the 1D-CNN (Anomaly), XGBoost (Traffic), and LR (Cipher) models."}
           </p>
         </div>
-        {isFiltered && (
-          <button 
-            onClick={clearFilter}
-            className="flex items-center gap-2 px-4 py-2 bg-sidebar text-sidebar-foreground border border-sidebar-border rounded-md text-sm hover:bg-sidebar-accent transition-colors"
-          >
-            Clear Filter
-          </button>
-        )}
+        
+        <div className="flex items-center gap-2">
+          {isFiltered && (
+            <button onClick={clearFilter} className="px-3 py-1.5 bg-sidebar text-xs text-sidebar-foreground border border-sidebar-border rounded-md hover:bg-sidebar-accent transition-colors">
+              Clear Isolation Filter
+            </button>
+          )}
+          <Badge variant="outline" className="font-mono text-[10px] py-1 bg-black/40 border-primary/50 text-primary">
+            {totalInferences.toLocaleString()} Total Inferences
+          </Badge>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-4">
-        {/* Model A */}
-        <Card className="bg-card border-l-4 border-l-[#F4A261]">
-          <CardHeader>
-            <CardTitle className="text-sm flex items-center gap-2">
-              <Activity className="h-4 w-4" /> Model A: IKE Anomaly
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {/* Model A: IKE Anomaly */}
+        <Card className="bg-card border-l-4 border-l-destructive/80 flex flex-col">
+          <CardHeader className="p-3 pb-2 border-b border-border/50">
+            <CardTitle className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
+              <Activity className="h-4 w-4 text-destructive" /> Model A: IKE Anomaly (1D-CNN)
             </CardTitle>
-            <CardDescription className="text-xs">1D CNN for handshake behaviors</CardDescription>
           </CardHeader>
-          <CardContent>
-            <p className="text-xs text-muted-foreground mb-4">
-              Analyzes a 28-dimensional feature vector (payload sequences, timing, retransmissions) from the IKEv1/IKEv2 handshake to output an anomaly score [0.0 - 1.0].
-            </p>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-mono">Label output:</span>
-              <span className="text-xs font-bold bg-muted px-2 py-1 rounded">benign | suspicious | malicious</span>
+          <CardContent className="p-3 flex-1 flex flex-col justify-center">
+            <div className="flex justify-between items-end mb-2">
+              <span className="text-xs text-muted-foreground">Anomaly Distribution</span>
+              <span className="text-lg font-bold font-mono">{threatRatio}% Risk</span>
+            </div>
+            
+            <div className="h-4 w-full bg-muted rounded-sm overflow-hidden flex">
+              <div style={{ width: `${(data.verdict_counts.SAFE / data.session_count) * 100 || 0}%` }} className="bg-safe h-full" title={`SAFE: ${data.verdict_counts.SAFE}`} />
+              <div style={{ width: `${(data.verdict_counts.WARN / data.session_count) * 100 || 0}%` }} className="bg-warn h-full" title={`WARN: ${data.verdict_counts.WARN}`} />
+              <div style={{ width: `${(data.verdict_counts.CRITICAL / data.session_count) * 100 || 0}%` }} className="bg-destructive h-full" title={`CRITICAL: ${data.verdict_counts.CRITICAL}`} />
+            </div>
+            
+            <div className="flex justify-between mt-3 text-[10px] font-mono">
+              <div className="flex items-center gap-1"><div className="w-2 h-2 bg-safe rounded-full" /> {data.verdict_counts.SAFE} Safe</div>
+              <div className="flex items-center gap-1"><div className="w-2 h-2 bg-warn rounded-full" /> {data.verdict_counts.WARN} Warn</div>
+              <div className="flex items-center gap-1"><div className="w-2 h-2 bg-destructive rounded-full" /> {data.verdict_counts.CRITICAL} Critical</div>
             </div>
           </CardContent>
         </Card>
 
-        {/* Model B */}
-        <Card className="bg-card border-l-4 border-l-[#2EC4B6]">
-          <CardHeader>
-            <CardTitle className="text-sm flex items-center gap-2">
-              <Network className="h-4 w-4" /> Model B: Traffic Profiler
+        {/* Model B: Traffic Profiler */}
+        <Card className="bg-card border-l-4 border-l-blue-500/80 flex flex-col">
+          <CardHeader className="p-3 pb-2 border-b border-border/50">
+            <CardTitle className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
+              <Network className="h-4 w-4 text-blue-500" /> Model B: Traffic (XGBoost)
             </CardTitle>
-            <CardDescription className="text-xs">XGBoost for ESP flow analysis</CardDescription>
           </CardHeader>
-          <CardContent>
-            <p className="text-xs text-muted-foreground mb-4">
-              Analyzes 16-dimensional packet length and inter-arrival time (IAT) statistics to classify encrypted ESP traffic profiles without decryption.
-            </p>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-mono">Confidence:</span>
-              <span className="text-xs font-bold text-[#2EC4B6]">High accuracy</span>
+          <CardContent className="p-3 flex-1 flex items-center">
+            <div className="w-1/2 h-[100px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={data.traffic_distribution} innerRadius={30} outerRadius={45} paddingAngle={2} dataKey="value" stroke="none">
+                    {data.traffic_distribution.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
+                  </Pie>
+                  <RechartsTooltip contentStyle={{ backgroundColor: '#09090b', border: '1px solid #27272a', fontSize: '10px', padding: '4px' }} itemStyle={{ color: '#fafafa' }} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="w-1/2 flex flex-col gap-1.5 justify-center pl-2">
+              {data.traffic_distribution.slice(0, 4).map((t, i) => (
+                <div key={i} className="flex justify-between items-center text-[10px] font-mono">
+                  <div className="flex items-center gap-1 truncate max-w-[80px]">
+                    <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: COLORS[i % COLORS.length] }} />
+                    <span className="truncate">{t.name}</span>
+                  </div>
+                  <span className="text-muted-foreground">{t.value}</span>
+                </div>
+              ))}
+              {data.traffic_distribution.length > 4 && (
+                <span className="text-[9px] text-muted-foreground pl-3">+{data.traffic_distribution.length - 4} more...</span>
+              )}
             </div>
           </CardContent>
         </Card>
 
-        {/* Model C */}
-        <Card className="bg-card border-l-4 border-l-[#E63946]">
-          <CardHeader>
-            <CardTitle className="text-sm flex items-center gap-2">
-              <Key className="h-4 w-4" /> Model C: Cipher Inference
+        {/* Model C: Cipher Inference */}
+        <Card className="bg-card border-l-4 border-l-purple-500/80 flex flex-col">
+          <CardHeader className="p-3 pb-2 border-b border-border/50">
+            <CardTitle className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
+              <Key className="h-4 w-4 text-purple-500" /> Model C: Cipher (LR)
             </CardTitle>
-            <CardDescription className="text-xs">Logistic Regression</CardDescription>
           </CardHeader>
-          <CardContent>
-            <p className="text-xs text-muted-foreground mb-4">
-              Infers the actual symmetric cipher (e.g. AES-GCM vs AES-CBC) in use based on ESP padding patterns and block size heuristics. Used to detect downgrades.
-            </p>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-mono">Status:</span>
-              <span className="text-xs font-bold text-safe">Active</span>
-            </div>
+          <CardContent className="p-3 flex-1 flex flex-col justify-center gap-2">
+            {data.cipher_modes.length === 0 ? (
+               <span className="text-xs text-muted-foreground italic text-center">No ciphers inferred</span>
+            ) : (
+              data.cipher_modes.slice(0, 4).map((c, i) => {
+                const maxVal = Math.max(...data.cipher_modes.map(x => x.value));
+                const pct = (c.value / maxVal) * 100;
+                const isWeak = c.name.includes("DES") || c.name.includes("NULL");
+                return (
+                  <div key={i} className="flex flex-col gap-1">
+                    <div className="flex justify-between items-center text-[10px] font-mono">
+                      <span className={isWeak ? "text-destructive font-bold" : "text-foreground"}>{c.name}</span>
+                      <span className="text-muted-foreground">{c.value} flows</span>
+                    </div>
+                    <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
+                      <div className={`h-full rounded-full ${isWeak ? 'bg-destructive' : 'bg-purple-500/80'}`} style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </CardContent>
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4">
-        {/* Traffic Distribution Pie */}
-        <Card className="bg-card">
-          <CardHeader>
-            <CardTitle className="text-sm flex items-center gap-2">
-              <PieChartIcon className="h-4 w-4 text-primary" /> Global Traffic Profile
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
+        {/* Full Traffic Distribution Bar */}
+        <Card className="bg-card flex flex-col">
+          <CardHeader className="p-3 pb-2 border-b border-border/50">
+            <CardTitle className="text-xs font-bold flex items-center gap-2">
+              <Network className="h-4 w-4 text-primary" /> Comprehensive Traffic Analysis
             </CardTitle>
-            <CardDescription>Aggregate outputs from Model B</CardDescription>
           </CardHeader>
-          <CardContent className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={data.traffic_distribution || []}
-                  innerRadius={60}
-                  outerRadius={100}
-                  paddingAngle={5}
-                  dataKey="value"
-                  stroke="none"
-                >
-                  {(data.traffic_distribution || []).map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                  ))}
-                </Pie>
-                <RechartsTooltip
-                  contentStyle={{ backgroundColor: '#09090b', border: '1px solid #27272a', color: '#fafafa', borderRadius: '6px' }}
-                  itemStyle={{ color: '#fafafa' }}
-                />
-                <Legend verticalAlign="middle" align="right" layout="vertical" wrapperStyle={{ color: '#fafafa', fontSize: '12px' }} />
-              </PieChart>
-            </ResponsiveContainer>
+          <CardContent className="p-3 flex-1 min-h-[250px]">
+             {data.traffic_distribution.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={data.traffic_distribution} layout="vertical" margin={{ top: 0, right: 10, left: 10, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#27272a" horizontal={false} />
+                  <XAxis type="number" stroke="#a1a1aa" fontSize={10} tickLine={false} axisLine={false} />
+                  <YAxis dataKey="name" type="category" stroke="#a1a1aa" fontSize={10} tickLine={false} axisLine={false} width={80} />
+                  <RechartsTooltip contentStyle={{ backgroundColor: '#09090b', border: '1px solid #27272a', borderRadius: '4px', fontSize: '10px', padding: '4px' }} cursor={{ fill: '#27272a' }} />
+                  <Bar dataKey="value" fill="#3b82f6" radius={[0, 4, 4, 0]} barSize={16} />
+                </BarChart>
+              </ResponsiveContainer>
+             ) : (
+               <div className="flex h-full items-center justify-center text-xs text-muted-foreground">No traffic data available.</div>
+             )}
           </CardContent>
         </Card>
 
-        {/* Cipher Modes Bar Chart */}
-        <Card className="bg-card">
-          <CardHeader>
-            <CardTitle className="text-sm">Inferred Cipher Distributions</CardTitle>
-            <CardDescription>Aggregate outputs from Model C vs. Proposals</CardDescription>
+        {/* DH Groups */}
+        <Card className="bg-card flex flex-col">
+          <CardHeader className="p-3 pb-2 border-b border-border/50">
+            <CardTitle className="text-xs font-bold flex items-center gap-2">
+              <Key className="h-4 w-4 text-primary" /> Key Exchange (Diffie-Hellman)
+            </CardTitle>
           </CardHeader>
-          <CardContent className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.cipher_modes || []} margin={{ bottom: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
-                <XAxis dataKey="name" stroke="#a1a1aa" fontSize={12} tickLine={false} axisLine={false} />
-                <YAxis stroke="#a1a1aa" fontSize={12} tickLine={false} axisLine={false} />
-                <RechartsTooltip
-                  contentStyle={{ backgroundColor: '#09090b', border: '1px solid #27272a', color: '#fafafa', borderRadius: '6px' }}
-                  itemStyle={{ color: '#fafafa' }}
-                  cursor={{ fill: '#27272a' }}
-                />
-                <Bar dataKey="value" fill="#ffffff" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+          <CardContent className="p-3 flex-1 min-h-[250px]">
+             {data.dh_groups.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={data.dh_groups} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
+                  <XAxis dataKey="name" stroke="#a1a1aa" fontSize={10} tickLine={false} axisLine={false} />
+                  <YAxis stroke="#a1a1aa" fontSize={10} tickLine={false} axisLine={false} />
+                  <RechartsTooltip contentStyle={{ backgroundColor: '#09090b', border: '1px solid #27272a', borderRadius: '4px', fontSize: '10px', padding: '4px' }} cursor={{ fill: '#27272a' }} />
+                  <Bar dataKey="value" fill="#ffffff" radius={[4, 4, 0, 0]} barSize={30}>
+                    {data.dh_groups.map((entry, index) => {
+                      const isWeak = entry.name.includes("MODP-768") || entry.name.includes("MODP-1024");
+                      return <Cell key={`cell-${index}`} fill={isWeak ? '#ef4444' : '#ffffff'} />;
+                    })}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+             ) : (
+               <div className="flex h-full items-center justify-center text-xs text-muted-foreground">No key exchange data available.</div>
+             )}
           </CardContent>
         </Card>
       </div>

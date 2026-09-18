@@ -2,6 +2,8 @@
 """gen_esp_features.py — Extract ESP flow features from raw PCAPs for Model B."""
 import sys
 import os
+from pathlib import Path
+os.chdir(Path(__file__).resolve().parent.parent)
 import glob
 import csv
 import random

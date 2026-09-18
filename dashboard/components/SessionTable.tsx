@@ -75,20 +75,20 @@ export function SessionTable({ sessions, className, flows = [] }: SessionTablePr
     <div className={cn("rounded-md border border-border/50 bg-card overflow-hidden", className)}>
       <Table>
         <TableHeader className="bg-muted/50">
-          <TableRow>
-            <TableHead className="w-[40px]"></TableHead>
-            <TableHead className="w-[100px]">Risk</TableHead>
-            <TableHead>Timestamp</TableHead>
-            <TableHead>Source IP</TableHead>
-            <TableHead>Dest IP</TableHead>
-            <TableHead>Protocol</TableHead>
-            <TableHead>Traffic Profile</TableHead>
+          <TableRow className="h-8">
+            <TableHead className="w-[40px] py-1 px-3"></TableHead>
+            <TableHead className="w-[100px] py-1 px-3 text-xs h-8">Risk</TableHead>
+            <TableHead className="py-1 px-3 text-xs h-8">Timestamp</TableHead>
+            <TableHead className="py-1 px-3 text-xs h-8">Source IP</TableHead>
+            <TableHead className="py-1 px-3 text-xs h-8">Dest IP</TableHead>
+            <TableHead className="py-1 px-3 text-xs h-8">Protocol</TableHead>
+            <TableHead className="py-1 px-3 text-xs h-8">Traffic Profile</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {sessions.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+              <TableCell colSpan={7} className="h-24 text-center text-xs text-muted-foreground">
                 No sessions captured yet.
               </TableCell>
             </TableRow>
@@ -102,56 +102,56 @@ export function SessionTable({ sessions, className, flows = [] }: SessionTablePr
               return (
                 <React.Fragment key={session.session_id}>
                   <TableRow 
-                    className="cursor-pointer hover:bg-muted/30 group"
+                    className="cursor-pointer hover:bg-muted/30 group h-10"
                     onClick={() => router.push(`/session/${session.session_id}`)}
                   >
-                    <TableCell>
+                    <TableCell className="py-1.5 px-3">
                       {hasFlows ? (
                         <div 
-                          className="p-1 rounded hover:bg-muted/50 transition-colors inline-flex cursor-pointer"
+                          className="p-0.5 rounded hover:bg-muted/50 transition-colors inline-flex cursor-pointer"
                           onClick={(e) => toggleExpand(e, session.session_id)}
                         >
-                          {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                          {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                         </div>
                       ) : (
-                        <div className="w-4 h-4" />
+                        <div className="w-3.5 h-3.5" />
                       )}
                     </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <Icon className={cn("h-4 w-4", {
+                    <TableCell className="py-1.5 px-3">
+                      <div className="flex items-center gap-1.5">
+                        <Icon className={cn("h-3.5 w-3.5", {
                           "text-critical": variant === "critical",
                           "text-warn": variant === "warn",
                           "text-safe": variant === "safe",
                         })} />
-                        <Badge variant={variant} className="font-mono text-[10px]">
+                        <Badge variant={variant} className="font-mono h-4 py-0 px-1.5 text-[9px]">
                           {label}
                         </Badge>
                       </div>
                     </TableCell>
-                    <TableCell className="font-mono text-xs opacity-70">
+                    <TableCell className="py-1.5 px-3 font-mono text-[11px] opacity-80">
                       {new Date(session.timestamp).toLocaleTimeString()}
                     </TableCell>
-                    <TableCell className="font-mono text-sm">{session.src_ip}</TableCell>
-                    <TableCell className="font-mono text-sm">{session.dst_ip}</TableCell>
-                    <TableCell>
+                    <TableCell className="py-1.5 px-3 font-mono text-xs">{session.src_ip}</TableCell>
+                    <TableCell className="py-1.5 px-3 font-mono text-xs">{session.dst_ip}</TableCell>
+                    <TableCell className="py-1.5 px-3">
                       <div className="flex flex-col">
-                        <span className="font-semibold text-sm">IKEv{session.ike_version}</span>
-                        <span className="text-xs text-muted-foreground">{session.exchange_type_name}</span>
+                        <span className="font-semibold text-xs leading-none">IKEv{session.ike_version}</span>
+                        <span className="text-[10px] text-muted-foreground leading-tight mt-0.5">{session.exchange_type_name}</span>
                       </div>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="py-1.5 px-3">
                       {session.traffic_type ? (
-                        <Badge variant="outline" className="border-primary/30 bg-primary/5 text-primary">
+                        <Badge variant="outline" className="h-4 py-0 px-1.5 border-primary/30 bg-primary/5 text-primary text-[9px]">
                           {session.traffic_type}
                           {session.traffic_confidence && (
-                            <span className="ml-1 opacity-50 text-[10px]">
+                            <span className="ml-1 opacity-50">
                               {(session.traffic_confidence * 100).toFixed(0)}%
                             </span>
                           )}
                         </Badge>
                       ) : (
-                        <span className="text-xs text-muted-foreground italic">No ESP Data</span>
+                        <span className="text-[10px] text-muted-foreground italic">No ESP Data</span>
                       )}
                     </TableCell>
                   </TableRow>
@@ -159,28 +159,28 @@ export function SessionTable({ sessions, className, flows = [] }: SessionTablePr
                   {isExpanded && hasFlows && (
                     <TableRow className="bg-muted/10 border-b border-border/50">
                       <TableCell colSpan={7} className="p-0">
-                        <div className="py-2 pl-12 pr-4 space-y-2">
-                          <p className="text-xs font-semibold text-muted-foreground flex items-center gap-2 mb-2">
+                        <div className="py-1.5 pl-10 pr-3 space-y-1">
+                          <p className="text-[10px] font-semibold text-muted-foreground flex items-center gap-1.5 mb-1.5 uppercase tracking-wider">
                             <Network className="h-3 w-3" /> Associated ESP Flows
                           </p>
-                          <div className="grid gap-2">
+                          <div className="grid gap-1">
                             {childFlows.map(flow => (
-                              <div key={flow.flow_id} className="grid grid-cols-5 items-center bg-card border border-border/50 rounded p-2 text-sm">
-                                <div className="font-mono text-xs text-primary">SPI: {flow.spi}</div>
-                                <div className="col-span-2 text-xs font-mono opacity-80">
+                              <div key={flow.flow_id} className="grid grid-cols-5 items-center bg-card border border-border/50 rounded p-1.5 text-xs">
+                                <div className="font-mono text-[11px] text-primary">SPI: {flow.spi}</div>
+                                <div className="col-span-2 text-[11px] font-mono opacity-80">
                                   {flow.src_ip} &rarr; {flow.dst_ip}
                                 </div>
-                                <div className="text-xs opacity-70 text-right">
+                                <div className="text-[10px] opacity-70 text-right">
                                   {flow.pkt_count.toLocaleString()} pkts / {(flow.byte_count / 1024).toFixed(1)} KB
                                 </div>
-                                <div className="text-right flex items-center justify-end gap-2">
+                                <div className="text-right flex items-center justify-end gap-1.5">
                                   {flow.cipher_mode && (
-                                    <Badge variant="outline" className="text-[10px] text-muted-foreground border-border/50">
+                                    <Badge variant="outline" className="h-4 py-0 px-1 text-[9px] text-muted-foreground border-border/50">
                                       {flow.cipher_mode}
                                     </Badge>
                                   )}
                                   {flow.traffic_type && (
-                                    <Badge variant="secondary" className="text-[10px]">
+                                    <Badge variant="secondary" className="h-4 py-0 px-1 text-[9px]">
                                       <Activity className="h-3 w-3 mr-1 inline" />
                                       {flow.traffic_type}
                                     </Badge>

@@ -273,11 +273,71 @@ def build_s2() -> list[tuple[int, int, bytes]]:
     ]
 
 
+def build_s3() -> list[tuple[int, int, bytes]]:
+    # s3: IKEv2 NULL Encryption -> Hits R06
+    ispi = bytes.fromhex("0202020405060708")
+    t1 = v2_transform(1, 11)  # ENCR_NULL
+    t2 = v2_transform(2, 2)   # PRF
+    t3 = v2_transform(3, 2)   # INTEG
+    t4 = v2_transform(4, 2)   # DH
+    proposal = v2_proposal(1, 1, [t1, t2, t3, t4])
+    sa = v2_sa_payload(34, [proposal])
+    ke = v2_ke_payload(40, 2, bytes(64))
+    nonce = v2_nonce_payload(b"\xAA" * 16)
+    
+    body = sa + ke + nonce
+    req = ike_header(ispi, bytes(8), 0, IKEV2, EXCH_V2_SA_INIT, FLAG_INITIATOR, 0, body)
+    frame = eth(MAC_L, MAC_R, ipv4(IP_L, "10.0.0.51", 17, udp(500, 500, req), 0x2001))
+    
+    return [(0, 0, frame)]
+
+def build_s4() -> list[tuple[int, int, bytes]]:
+    # s4: IKEv2 Weak DH (Group 5) & SHA1 -> Hits R07, R08
+    ispi = bytes.fromhex("0404040405060708")
+    t1 = v2_transform(1, 12, 128)
+    t2 = v2_transform(2, 2)
+    t3 = v2_transform(3, 2)
+    t4 = v2_transform(4, 5) # DH Group 5
+    proposal = v2_proposal(1, 1, [t1, t2, t3, t4])
+    sa = v2_sa_payload(34, [proposal])
+    ke = v2_ke_payload(40, 5, bytes(192))
+    nonce = v2_nonce_payload(b"\xDD" * 16)
+    
+    body = sa + ke + nonce
+    req = ike_header(ispi, bytes(8), 0, IKEV2, EXCH_V2_SA_INIT, FLAG_INITIATOR, 0, body)
+    frame = eth(MAC_L, MAC_R, ipv4(IP_L, "10.0.0.53", 17, udp(500, 500, req), 0x4001))
+    
+    return [(0, 0, frame)]
+
+def build_s5() -> list[tuple[int, int, bytes]]:
+    # s5: IKEv2 Retransmission Flood -> Hits R12, Model A Anomaly
+    ispi = bytes.fromhex("0303030405060708")
+    t1 = v2_transform(1, 20, 256)
+    t2 = v2_transform(2, 5)
+    t3 = v2_transform(4, 19)
+    proposal = v2_proposal(1, 1, [t1, t2, t3])
+    sa = v2_sa_payload(34, [proposal])
+    ke = v2_ke_payload(40, 19, bytes(32))
+    nonce = v2_nonce_payload(b"\xCC" * 16)
+    
+    body = sa + ke + nonce
+    req = ike_header(ispi, bytes(8), 0, IKEV2, EXCH_V2_SA_INIT, FLAG_INITIATOR, 0, body)
+    
+    packets = []
+    for i in range(15):
+        frame = eth(MAC_L, MAC_R, ipv4(IP_L, "10.0.0.52", 17, udp(500, 500, req), 0x3000 + i))
+        # 10ms spacing
+        packets.append((0, i * 10000, frame))
+        
+    return packets
+
 def main() -> None:
     TESTDATA.mkdir(exist_ok=True)
     write_pcap("s1_gold_voip.pcap", build_s1())
     write_pcap("s2_aggressive_des_md5.pcap", build_s2())
-
+    write_pcap("s3_null_encryption.pcap", build_s3())
+    write_pcap("s4_weak_dh_sha1.pcap", build_s4())
+    write_pcap("s5_retransmit_flood.pcap", build_s5())
 
 if __name__ == "__main__":
     main()

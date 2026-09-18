@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
-import { Upload as UploadIcon, File, AlertCircle, CheckCircle2 } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import React, { useState, useRef } from "react";
+import { Upload as UploadIcon, File, AlertCircle, CheckCircle2, FileArchive, Zap, Database, Search, ChevronRight, Activity } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
 import { API_BASE } from "@/lib/api";
@@ -14,6 +15,7 @@ export default function UploadPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const router = useRouter();
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -29,8 +31,7 @@ export default function UploadPage() {
     setIsDragging(false);
     
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      const droppedFile = e.dataTransfer.files[0];
-      validateAndSetFile(droppedFile);
+      validateAndSetFile(e.dataTransfer.files[0]);
     }
   };
 
@@ -44,7 +45,7 @@ export default function UploadPage() {
     setError(null);
     setSuccess(null);
     if (!selectedFile.name.endsWith(".pcap") && !selectedFile.name.endsWith(".pcapng")) {
-      setError("Please upload a valid .pcap or .pcapng file.");
+      setError("Unsupported file format. Please provide a standard .pcap or .pcapng binary.");
       setFile(null);
       return;
     }
@@ -68,7 +69,7 @@ export default function UploadPage() {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => null);
-        throw new Error(errorData?.detail || errorData?.error || `Upload failed (${response.status})`);
+        throw new Error(errorData?.detail || errorData?.error || `HTTP ${response.status}`);
       }
 
       const data = await response.json();
@@ -77,18 +78,17 @@ export default function UploadPage() {
         sessionStorage.setItem("latest_upload_sessions", JSON.stringify(data.session_ids));
       }
 
-      setSuccess(`Parsed ${data.sessions || 0} sessions and ${data.flows || 0} flows. Redirecting to Analytics...`);
+      setSuccess(`Successfully parsed ${data.sessions || 0} sessions and ${data.flows || 0} flows. Initializing analysis...`);
       
-      // Wait a moment and then redirect to AI Insights view
       setTimeout(() => {
         router.push("/ai?upload=1");
-      }, 2500);
+      }, 1500);
 
     } catch (err: unknown) {
       if (err instanceof Error) {
-        setError(err.message);
+        setError(`Processing failed: ${err.message}`);
       } else {
-        setError("An unexpected error occurred.");
+        setError("A fatal error occurred during packet processing.");
       }
     } finally {
       setIsUploading(false);
@@ -96,100 +96,114 @@ export default function UploadPage() {
   };
 
   return (
-    <div className="flex flex-col bg-background p-6 space-y-6">
-      <div className="flex flex-col space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight">Upload PCAP</h1>
-        <p className="text-muted-foreground">Upload a packet capture file for static analysis.</p>
+    <div className="flex flex-col bg-background p-4 space-y-4 h-full">
+      
+      {/* Header */}
+      <div className="flex flex-col space-y-1 pb-2 border-b border-border/50">
+        <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
+          <FileArchive className="h-6 w-6 text-primary" /> Static PCAP Analysis
+        </h1>
+        <p className="text-xs text-muted-foreground">
+          Upload packet capture binaries for deterministic rule evaluation and machine learning inference.
+        </p>
       </div>
 
-      <div className="flex-1 flex items-center justify-center mt-8">
-        <div className="w-full max-w-2xl">
-          <Card className="bg-card">
-          <CardHeader>
-            <CardTitle>File Upload</CardTitle>
-            <CardDescription>Drag and drop a .pcap file here, or click to select.</CardDescription>
+      <div className="flex-1 flex flex-col items-center justify-center py-10">
+        
+        <Card className="bg-card w-full max-w-2xl flex flex-col shadow-sm border-border/50">
+          <CardHeader className="p-4 pb-2 border-b border-border/50 bg-muted/20">
+            <CardTitle className="text-sm font-bold flex items-center gap-2">
+              <UploadIcon className="h-4 w-4 text-primary" /> File Ingestion Module
+            </CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="p-8 flex-1 flex flex-col justify-center items-center">
+            
             <div
               role="button"
               tabIndex={0}
-              aria-label={file ? `Selected file: ${file.name}` : "Drop zone for PCAP file upload, or click to browse"}
-              className={cn(
-                "relative flex flex-col items-center justify-center p-12 mt-2 border-2 border-dashed rounded-lg transition-colors duration-200",
-                isDragging ? "border-primary bg-primary/5" : "border-border hover:bg-muted/30"
-              )}
+              onClick={() => inputRef.current?.click()}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  const input = e.currentTarget.querySelector('input[type="file"]') as HTMLInputElement;
-                  input?.click();
-                }
-              }}
+              className={cn(
+                "w-full flex flex-col items-center justify-center p-12 border-2 border-dashed rounded-lg transition-all duration-200 cursor-pointer bg-muted/10",
+                isDragging ? "border-primary bg-primary/5 scale-[1.02]" : "border-border/60 hover:border-primary/50 hover:bg-muted/30",
+                file && !isUploading && "border-primary/50 bg-primary/5"
+              )}
             >
               <input
+                ref={inputRef}
                 type="file"
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                className="hidden"
                 accept=".pcap,.pcapng"
                 onChange={handleFileChange}
                 disabled={isUploading}
               />
               
               {!file ? (
-                <>
-                  <UploadIcon className="h-10 w-10 text-muted-foreground mb-4" />
-                  <p className="text-sm font-medium">Drag & drop your PCAP here</p>
-                  <p className="text-xs text-muted-foreground mt-1">or click to browse</p>
-                </>
+                <div className="flex flex-col items-center text-center space-y-2">
+                  <div className="h-12 w-12 rounded-full bg-muted flex items-center justify-center mb-2 group-hover:bg-primary/20 transition-colors">
+                    <UploadIcon className="h-6 w-6 text-muted-foreground" />
+                  </div>
+                  <p className="text-sm font-semibold">Click or drag PCAP file to this area</p>
+                  <p className="text-xs text-muted-foreground max-w-xs">
+                    Strictly requires standard libpcap (.pcap) or PCAP Next Generation (.pcapng) binaries.
+                  </p>
+                </div>
               ) : (
-                <>
-                  <File className="h-10 w-10 text-primary mb-4" />
-                  <p className="text-sm font-medium font-mono">{file.name}</p>
-                  <p className="text-xs text-muted-foreground mt-1">{(file.size / (1024 * 1024)).toFixed(2)} MB</p>
-                </>
+                <div className="flex flex-col items-center text-center space-y-3 w-full">
+                  <File className={cn("h-12 w-12", isUploading ? "text-primary animate-pulse" : "text-primary")} />
+                  <div>
+                    <p className="text-sm font-bold font-mono break-all">{file.name}</p>
+                    <Badge variant="secondary" className="mt-2 text-[10px] font-mono">
+                      {(file.size / 1024 / 1024).toFixed(2)} MB
+                    </Badge>
+                  </div>
+                </div>
               )}
             </div>
 
-            {error && (
-              <div className="flex items-center gap-2 mt-4 p-3 rounded-md bg-destructive/10 text-critical text-sm">
-                <AlertCircle className="h-4 w-4" />
-                {error}
-              </div>
-            )}
+            {/* Status and Action */}
+            <div className="w-full mt-6 space-y-4">
+              {error && (
+                <div className="flex items-center gap-2 p-3 rounded-md bg-destructive/10 border border-destructive/20 text-destructive text-xs">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span className="font-medium">{error}</span>
+                </div>
+              )}
 
-            {success && (
-              <div className="flex items-center gap-2 mt-4 p-3 rounded-md bg-safe/10 text-safe text-sm">
-                <CheckCircle2 className="h-4 w-4" />
-                {success}
-              </div>
-            )}
+              {success && (
+                <div className="flex items-center gap-2 p-3 rounded-md bg-safe/10 border border-safe/20 text-safe text-xs">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span className="font-medium">{success}</span>
+                </div>
+              )}
 
-            <div className="mt-6 flex justify-end">
               <button
                 className={cn(
-                  "px-6 py-2 rounded-md font-medium text-sm transition-colors",
+                  "w-full py-2.5 rounded-md font-semibold text-sm transition-all flex items-center justify-center gap-2",
                   !file || isUploading
                     ? "bg-muted text-muted-foreground cursor-not-allowed"
-                    : "bg-primary text-primary-foreground hover:bg-primary/90"
+                    : "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm"
                 )}
-                onClick={handleUpload}
+                onClick={(e) => { e.stopPropagation(); handleUpload(); }}
                 disabled={!file || isUploading}
               >
                 {isUploading ? (
-                  <span className="flex items-center gap-2">
+                  <>
                     <div className="h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin" />
-                    Analyzing...
-                  </span>
+                    Parsing Payload...
+                  </>
                 ) : (
-                  "Analyze PCAP"
+                  <>
+                    Execute Analysis <ChevronRight className="h-4 w-4" />
+                  </>
                 )}
               </button>
             </div>
-            </CardContent>
-          </Card>
-        </div>
+
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

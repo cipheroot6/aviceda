@@ -3,6 +3,9 @@
 # VPN tunnel (plan_rust.md §7). Run after setup-netns.sh + strongSwan is up.
 # Usage: ./gen-traffic.sh s1 voip
 set -euo pipefail
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
 
 if [ $# -ne 2 ]; then
   echo "Usage: $0 <scenario> <traffic_type>" >&2

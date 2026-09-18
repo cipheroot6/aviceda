@@ -6,6 +6,9 @@
 # but renders a single-line progress bar showing class, sample index, percentage
 # and elapsed time. Prereqs: setup-netns.sh + setup-ipsec.sh run and SA up.
 set -euo pipefail
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
 
 if [ "$EUID" -ne 0 ]; then
   echo "Please run as root (or with sudo)."

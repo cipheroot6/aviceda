@@ -3,6 +3,9 @@
 # Run as root: sudo bash scripts/setup-ipsec.sh
 
 set -euo pipefail
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
 VPN_PSK="${VPN_ANALYZER_PSK:-strongswan-demo-psk-super-secret}"
 
 if [ "$EUID" -ne 0 ]; then

@@ -2,11 +2,31 @@
 # setup-netns.sh — create two network namespaces + veth for demo traffic
 # generation (plan_rust.md §7). Run as root: sudo ./scripts/setup-netns.sh
 set -euo pipefail
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
 
+
+echo "[+] Cleaning up previous namespaces and interfaces..."
+ip netns exec vpn-left pkill -9 charon || true
+ip netns exec vpn-right pkill -9 charon || true
+ip netns exec vpn-left pkill -9 iperf3 || true
+ip netns exec vpn-right pkill -9 iperf3 || true
+ip netns exec vpn-left pkill -9 nc || true
+ip netns exec vpn-right pkill -9 nc || true
+
+ip link del veth-left 2>/dev/null || true
+ip link del veth-right 2>/dev/null || true
+ip link del veth-left-out 2>/dev/null || true
+ip link del veth-right-out 2>/dev/null || true
+ip link del br-vpn 2>/dev/null || true
 ip netns del vpn-left 2>/dev/null || true
 ip netns del vpn-right 2>/dev/null || true
-ip link del br-vpn 2>/dev/null || true
+sleep 1
+ip netns del vpn-left 2>/dev/null || true
+ip netns del vpn-right 2>/dev/null || true
+sleep 1
 
+echo "[+] Creating namespaces and bridge..."
 ip netns add vpn-left
 ip netns add vpn-right
 

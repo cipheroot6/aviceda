@@ -423,11 +423,10 @@ async def get_metadata_exposure() -> dict[str, Any]:
 
 @app.get("/report/batch/pdf")
 async def get_batch_report_pdf():
-    # Simple placeholder: generates a technical report for the most recent session
-    sessions = await db.list_sessions(limit=1)
+    sessions = await db.list_sessions(limit=50)
     if not sessions:
         raise HTTPException(status_code=404, detail="no sessions found for batch report")
-    pdf_bytes = await asyncio.to_thread(report.generate_technical_pdf, sessions[0])
+    pdf_bytes = await asyncio.to_thread(report.generate_batch_pdf, sessions)
     return Response(content=pdf_bytes, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=batch_report.pdf"})
 
 
