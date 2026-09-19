@@ -71,8 +71,13 @@ def infer_a(session: dict[str, Any]) -> dict[str, Any]:
     probs = np.asarray(output).reshape(-1)
     label_idx = int(np.argmax(probs))
     labels = ("benign", "suspicious", "malicious")
+    
+    # Anomaly score should be the sum of suspicious and malicious probabilities,
+    # or simply 1.0 - benign_probability.
+    anomaly_score = float(1.0 - probs[0]) if len(probs) > 0 else 0.0
+    
     result = {
-        "anomaly_score": float(probs[label_idx]),
+        "anomaly_score": anomaly_score,
         "label": labels[label_idx] if label_idx < len(labels) else _PLACEHOLDER_LABEL,
         "confidence": float(probs[label_idx]),
     }

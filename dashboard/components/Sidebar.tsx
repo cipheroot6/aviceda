@@ -8,7 +8,8 @@ import {
   Upload, 
   BarChart3, 
   Radio,
-  FileText
+  FileText,
+  Settings
 } from "lucide-react";
 
 type NavItem = { name: string; href: string; icon: any };
@@ -18,14 +19,14 @@ const navigationGroups: NavGroup[] = [
   {
     label: "OVERVIEW",
     items: [
-      { name: "Live Feed", href: "/", icon: Radio },
+      { name: "Dashboard", href: "/metadata", icon: FileText },
     ]
   },
   {
     label: "SECURITY POSTURE",
     items: [
       { name: "Threat Matrix", href: "/threat-matrix", icon: ShieldAlert },
-      { name: "Metadata Exposure", href: "/metadata", icon: FileText },
+      { name: "Live Feed", href: "/", icon: Radio },
     ]
   },
   {
@@ -45,6 +46,12 @@ const navigationGroups: NavGroup[] = [
     items: [
       { name: "Reports", href: "/report", icon: FileText },
       { name: "Upload PCAP", href: "/upload", icon: Upload },
+    ]
+  },
+  {
+    label: "SYSTEM",
+    items: [
+      { name: "Settings", href: "/settings", icon: Settings },
     ]
   }
 ];

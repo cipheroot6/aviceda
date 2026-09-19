@@ -101,7 +101,7 @@ export default function AIEnginesPage() {
   const threatRatio = data.session_count > 0 ? ((data.verdict_counts.WARN + data.verdict_counts.CRITICAL) / data.session_count * 100).toFixed(1) : "0.0";
 
   return (
-    <div className="flex flex-col bg-background p-4 space-y-4 h-full">
+    <div className="flex flex-col bg-background p-6 lg:p-8 space-y-4 h-full">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="flex flex-col space-y-1">
           <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">

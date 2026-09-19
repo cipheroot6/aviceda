@@ -199,7 +199,7 @@ def r18_vendor_id_fingerprint(session: dict[str, Any]) -> dict[str, Any] | None:
 
 def r20_ike_sa_lifetime_missing(session: dict[str, Any]) -> dict[str, Any] | None:
     if session.get("sa_lifetime_seconds") is None:
-        return _hit("R20", "HIGH", "IKE SA lifetime missing / unlimited", "sa_lifetime_seconds=None", "NIST SP 800-77 rev1", "Set an explicit SA lifetime")
+        return _hit("R20", "INFO", "IKE SA lifetime missing / unlimited", "sa_lifetime_seconds=None", "NIST SP 800-77 rev1", "Set an explicit SA lifetime")
     return None
 
 

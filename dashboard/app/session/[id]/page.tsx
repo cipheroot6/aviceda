@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, ShieldAlert, FileJson, Layers, Calculator, Network, Activity } from "lucide-react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -56,6 +56,7 @@ interface SessionData {
 export default function SessionDetailPage() {
   const params = useParams();
   const id = params.id as string;
+  const router = useRouter();
   
   const [session, setSession] = useState<SessionData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -142,9 +143,9 @@ export default function SessionDetailPage() {
   return (
     <div className="flex flex-col bg-background p-6 space-y-6">
       <div className="flex items-center gap-4">
-        <Link href="/connections" className="p-2 hover:bg-muted rounded-full transition-colors">
+        <button onClick={() => router.back()} className="p-2 hover:bg-muted rounded-full transition-colors cursor-pointer text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-5 w-5" />
-        </Link>
+        </button>
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Session Detail</h1>
           <p className="text-sm font-mono text-muted-foreground">{session.session_id}</p>

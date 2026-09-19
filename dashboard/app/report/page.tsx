@@ -72,7 +72,7 @@ export default function ReportsPage() {
   };
 
   return (
-    <div className="flex flex-col bg-background p-4 space-y-4 h-full">
+    <div className="flex flex-col bg-background p-6 lg:p-8 space-y-4 h-full">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="flex flex-col space-y-1">
           <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">

@@ -96,7 +96,7 @@ export default function UploadPage() {
   };
 
   return (
-    <div className="flex flex-col bg-background p-4 space-y-4 h-full">
+    <div className="flex flex-col bg-background p-6 lg:p-8 space-y-4 h-full">
       
       {/* Header */}
       <div className="flex flex-col space-y-1 pb-2 border-b border-border/50">
