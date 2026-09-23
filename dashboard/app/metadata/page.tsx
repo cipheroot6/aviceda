@@ -61,9 +61,6 @@ function ExposureList({ title, icon: Icon, items, emptyText, highlightColor }: {
             <Icon className={`h-4 w-4 ${highlightColor}`} /> 
             {title}
           </div>
-          <Badge variant="secondary" className="font-mono text-[10px] bg-background">
-            {items.length} HITS
-          </Badge>
         </CardTitle>
       </CardHeader>
       <CardContent className="flex-1 p-0 bg-[#0a0a0a] overflow-y-auto custom-scrollbar">

@@ -114,7 +114,7 @@ export default function ThreatMatrixPage() {
     <div className="flex flex-col bg-background p-6 space-y-6 h-full">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
         <div className="flex flex-col space-y-2">
-          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+          <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
             <ShieldAlert className="h-6 w-6 text-primary" /> Active Threat Matrix
           </h1>
           <p className="text-sm text-muted-foreground">MITRE ATT&CK style visualization of triggered IPsec vulnerabilities and attack techniques.</p>

@@ -39,7 +39,7 @@ export default function ReportPage() {
     <div className="flex flex-col bg-background p-6 space-y-6 max-w-7xl mx-auto w-full">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="flex flex-col space-y-2">
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
+          <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
             <FileText className="h-8 w-8 text-primary" /> Session Report
           </h1>
           <p className="text-muted-foreground font-mono text-sm">

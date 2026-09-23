@@ -48,7 +48,7 @@ export default function ConnectionsPage() {
   return (
     <div className="flex flex-col bg-background p-6 space-y-6">
       <div className="flex flex-col space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
+        <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
           <Database className="h-8 w-8 text-primary" /> Historical Connections
         </h1>
         <p className="text-muted-foreground">

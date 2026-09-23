@@ -43,7 +43,9 @@ export default function Home() {
             newSessions[idx] = { ...newSessions[idx], ...data };
             return newSessions;
           }
-          return [data, ...prev].slice(0, 50);
+          // Keep up to 5000 sessions in the live feed to prevent unbounded memory growth
+          // but allow enough to capture full attack storms
+          return [data, ...prev].slice(0, 5000);
         });
         
         if (data.top_alert && data.risk_score >= 0.7) {
@@ -144,7 +146,7 @@ export default function Home() {
     <div className="flex flex-col bg-background p-6 lg:p-8 space-y-3">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-2 space-y-1">
         <div>
-          <h1 className="text-lg font-bold tracking-tight">Live Capture Feed</h1>
+          <h1 className="text-xl font-bold tracking-tight">Live Capture Feed</h1>
           <p className="text-xs text-muted-foreground">Real-time analysis of IPsec handshakes and ESP flows.</p>
         </div>
         <div className="flex gap-2">
@@ -227,15 +229,15 @@ export default function Home() {
             {riskTimeline.length > 0 ? (
               <div className="w-full h-full min-h-[140px]">
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={riskTimeline} margin={{ top: 5, right: 0, left: 0, bottom: 0 }}>
+                  <AreaChart data={riskTimeline} margin={{ top: 5, right: 20, left: -20, bottom: 0 }}>
                     <defs>
                       <linearGradient id="colorRisk" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3}/>
                         <stop offset="95%" stopColor="#ef4444" stopOpacity={0}/>
                       </linearGradient>
                     </defs>
-                    <XAxis dataKey="id" hide />
-                    <YAxis domain={[0, 100]} hide />
+                    <XAxis dataKey="time" tick={{ fill: '#a1a1aa', fontSize: 10 }} axisLine={false} tickLine={false} tickMargin={10} minTickGap={30} />
+                    <YAxis domain={[0, 100]} tick={{ fill: '#a1a1aa', fontSize: 10 }} axisLine={false} tickLine={false} tickMargin={10} />
                     <RechartsTooltip 
                       labelFormatter={(label, payloads) => {
                         if (payloads && payloads.length > 0) {

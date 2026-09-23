@@ -7,7 +7,7 @@ export function addSessionToStore(session: any) {
     liveSessionsStore[idx] = { ...liveSessionsStore[idx], ...session };
   } else {
     liveSessionsStore.unshift(session);
-    if (liveSessionsStore.length > 50) liveSessionsStore.pop();
+    if (liveSessionsStore.length > 5000) liveSessionsStore.pop();
   }
 }
 
