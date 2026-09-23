@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { BrainCircuit, PieChart as PieChartIcon, Activity, Key, Network, Cpu, ShieldAlert, CheckCircle2 } from "lucide-react";
+import { BrainCircuit, PieChart as Activity, Key, Network, Cpu, CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, Legend, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts';
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts';
 import { Badge } from "@/components/ui/badge";
 import { API_BASE } from "@/lib/api";
 
@@ -87,7 +87,7 @@ export default function AIEnginesPage() {
 
   const clearFilter = () => {
     sessionStorage.removeItem("latest_upload_sessions");
-    window.location.href = "/ai";
+    window.location.assign("/ai");
   };
 
   if (loading) return (

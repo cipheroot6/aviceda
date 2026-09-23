@@ -12,7 +12,7 @@ import {
   Settings
 } from "lucide-react";
 
-type NavItem = { name: string; href: string; icon: any };
+type NavItem = { name: string; href: string; icon: React.ElementType };
 type NavGroup = { label: string; items: NavItem[] };
 
 const navigationGroups: NavGroup[] = [

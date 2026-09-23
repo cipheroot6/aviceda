@@ -316,8 +316,8 @@ impl CaptureProcessor {
         let mut body = &udp_segment[8..];
 
         // NAT-T encapsulation (RFC 3948)
-        if src_port == 4500 || dst_port == 4500 {
-            if body.len() >= 4 {
+        if (src_port == 4500 || dst_port == 4500)
+            && body.len() >= 4 {
                 if body[0..4] == [0, 0, 0, 0] {
                     // Non-ESP marker -> IKE packet
                     body = &body[4..];
@@ -326,7 +326,6 @@ impl CaptureProcessor {
                     return self.process_esp(src, dst, ip_version, body, ts, false);
                 }
             }
-        }
 
         let Ok((body_after_header, header)) = parse_ike_header(body) else {
             return PacketOutcome::None;
@@ -429,9 +428,9 @@ impl CaptureProcessor {
                         }
                     }
                 }
-                1 => {
+                1
                     // IKEv1 SA payload is the first payload (next_payload == 1).
-                    if header.next_payload == 1 && body_after_header.len() >= 4 {
+                    if header.next_payload == 1 && body_after_header.len() >= 4 => {
                         let sa_len = u16::from_be_bytes([body_after_header[2], body_after_header[3]]) as usize;
                         if sa_len >= 4 && sa_len <= body_after_header.len() {
                             let sa_body = &body_after_header[4..sa_len];
@@ -445,7 +444,6 @@ impl CaptureProcessor {
                             }
                         }
                     }
-                }
                 _ => {}
             }
         }
@@ -682,14 +680,6 @@ fn ipv6(packet: &[u8]) -> Option<IpFrame> {
     })
 }
 
-fn format_ipv6(bytes: &[u8]) -> String {
-    let groups: Vec<String> = bytes
-        .chunks(2)
-        .map(|c| format!("{:x}", u16::from_be_bytes([c[0], c[1]])))
-        .collect();
-    groups.join(":")
-}
-
 /// Parse a `.pcap` file, returning all sessions and flows.
 pub fn parse_pcap_file(path: &str) -> Result<(Vec<SessionEvent>, Vec<FlowEvent>), String> {
     let mut cap = pcap::Capture::from_file(path).map_err(|e| e.to_string())?;
@@ -911,7 +901,7 @@ mod tests {
                 keylen: 64,
             }],
         };
-        assert_eq!(min_proposal_score(&[good.clone()]), 0.0);
+        assert_eq!(min_proposal_score(std::slice::from_ref(&good)), 0.0);
         assert_eq!(min_proposal_score(&[good, weak]), 1.0);
     }
 
@@ -970,7 +960,7 @@ mod tests {
         proc.process_frame(&frame, 0.0);
         assert_eq!(proc.sessions.len(), 1);
         let (sessions, _) = proc.flush();
-        assert_eq!(sessions[0].nat_traversal, true);
+        assert!(sessions[0].nat_traversal);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef } from "react";
-import { Upload as UploadIcon, File, AlertCircle, CheckCircle2, FileArchive, Zap, Database, Search, ChevronRight, Activity } from "lucide-react";
+import { Upload as UploadIcon, File, AlertCircle, CheckCircle2, FileArchive, ChevronRight, Activity } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";

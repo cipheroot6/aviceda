@@ -6,7 +6,7 @@ export default function GlobalError({
   error,
   reset,
 }: {
-  error: Error & { digest?: string };
+  error: _Error & { digest?: string };
   reset: () => void;
 }) {
   return (

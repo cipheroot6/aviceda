@@ -9,7 +9,7 @@ import { API_BASE } from "@/lib/api";
 import { useToast } from "@/components/ui/toast-context";
 
 export default function ReportsPage() {
-  const [sessions, setSessions] = useState<any[]>([]);
+  const [sessions, setSessions] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
   const [batchLoading, setBatchLoading] = useState(false);
   const { toast } = useToast();

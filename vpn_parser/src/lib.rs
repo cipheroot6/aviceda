@@ -30,7 +30,7 @@ static STOP_FLAG: AtomicBool = AtomicBool::new(false);
 fn parse_pcap(py: Python<'_>, path: &str) -> PyResult<(Vec<Py<IKESession>>, Vec<Py<ESPFlow>>)> {
     let (sessions, flows) = py
         .allow_threads(|| parse_pcap_file(path))
-        .map_err(|e| PyRuntimeError::new_err(e))?;
+        .map_err(PyRuntimeError::new_err)?;
 
     let sessions = sessions
         .iter()

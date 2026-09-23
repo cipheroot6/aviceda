@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, ShieldAlert, FileJson, Layers, Calculator, Network, Activity } from "lucide-react";
-import Link from "next/link";
+
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { API_BASE } from "@/lib/api";
@@ -78,7 +78,7 @@ export default function SessionDetailPage() {
         const flowsRes = await fetch(`${API_BASE}/flows?limit=1000`);
         if (flowsRes.ok) {
           const flowsData = await flowsRes.json();
-          data.flows = (flowsData.items || []).filter((f: any) => 
+          data.flows = (flowsData.items || []).filter((f: Record<string, unknown>) => 
             (f.src_ip === data.src_ip && f.dst_ip === data.dst_ip) ||
             (f.src_ip === data.dst_ip && f.dst_ip === data.src_ip)
           );

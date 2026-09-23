@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useRef } from "react";
-import { ShieldAlert, Fingerprint, Eye, Server, Terminal, Activity, Radar, Database } from "lucide-react";
+import { ShieldAlert, Fingerprint, Eye, Terminal, Activity, Radar, Database } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { API_BASE } from "@/lib/api";
@@ -113,11 +113,11 @@ export default function MetadataPage() {
             cleartext_exposures: []
           };
           
-          json.exposures.forEach((item: any) => {
+          json.exposures.forEach((item: { session_id?: string; exposure?: { leaks?: { severity?: string; type: string; details: string; }[] } }) => {
             const sid = item.session_id || "unknown";
             const ts = new Date().toISOString();
             
-            item.exposure?.leaks?.forEach((leak: any) => {
+            item.exposure?.leaks?.forEach((leak) => {
               const event: ExposureEvent = {
                 rule_id: "R19", 
                 severity: leak.severity || "INFO",
