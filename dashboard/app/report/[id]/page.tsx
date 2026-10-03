@@ -93,6 +93,11 @@ export default function ReportPage() {
               file={pdfUrl} 
               onLoadSuccess={onDocumentLoadSuccess}
               onLoadError={onDocumentLoadError}
+              options={{
+                cMapUrl: '/cmaps/',
+                cMapPacked: true,
+                standardFontDataUrl: '/standard_fonts/'
+              }}
               loading={
                 <div className="flex items-center justify-center p-20 text-muted-foreground">
                   <Loader2 className="h-8 w-8 animate-spin" />

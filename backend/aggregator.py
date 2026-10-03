@@ -30,7 +30,7 @@ CRITICAL_THRESHOLD = 0.70
 ESP_PENALTY_TABLE: dict[str, float] = {
     "WebBrowsing": 0.00,
     "Email": 0.00,
-    "Chat": 0.10,
+    "WhatsApp": 0.10,
     "VoIP": 0.20,
     "VideoStream": 0.20,
     "ICMP": 0.80,

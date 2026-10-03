@@ -219,6 +219,7 @@ pub struct CaptureProcessor {
     /// Whether we are in live mode (wall-clock timeouts) or file mode
     /// (pcap timestamp gaps).
     live: bool,
+    last_timeout_check: std::cell::Cell<f64>,
 }
 
 impl CaptureProcessor {
@@ -228,11 +229,18 @@ impl CaptureProcessor {
             recently_completed: DashMap::new(),
             flows: FlowAccumulator::new(),
             live,
+            last_timeout_check: std::cell::Cell::new(0.0),
         }
     }
 
     /// Evict stale or excess IKE sessions to prevent memory exhaustion.
-    fn check_session_timeouts(&self, now: f64) {
+    fn check_all_timeouts(&self, now: f64) -> Vec<PacketOutcome> {
+        let mut outcomes = Vec::new();
+        if now - self.last_timeout_check.get() < 1.0 {
+            return outcomes;
+        }
+        self.last_timeout_check.set(now);
+
         let stale_keys: Vec<SessionKey> = self.sessions.iter()
             .filter(|e| now - e.value().last_ts > SESSION_TIMEOUT_SECS)
             .map(|e| e.key().clone())
@@ -240,7 +248,7 @@ impl CaptureProcessor {
         for key in stale_keys {
             self.sessions.remove(&key);
         }
-        // Hard cap: if still over capacity, remove oldest entries
+        
         while self.sessions.len() > MAX_SESSIONS {
             if let Some(oldest_key) = self.sessions.iter()
                 .min_by(|a, b| a.value().last_ts.partial_cmp(&b.value().last_ts).unwrap_or(std::cmp::Ordering::Equal))
@@ -251,8 +259,7 @@ impl CaptureProcessor {
                 break;
             }
         }
-
-        // Clean up stale recently_completed entries
+        
         let old_completed: Vec<SessionKey> = self.recently_completed.iter()
             .filter(|e| now - *e.value() > 10.0)
             .map(|e| e.key().clone())
@@ -260,14 +267,21 @@ impl CaptureProcessor {
         for key in old_completed {
             self.recently_completed.remove(&key);
         }
+
+        let timed_out = self.flows.check_timeouts(now);
+        for e in timed_out {
+            outcomes.push(PacketOutcome::Flow(FlowEvent { state: e.state, reason: e.reason }));
+        }
+        outcomes
     }
 
     /// Process one raw Ethernet frame with its timestamp (seconds).
     /// Returns any completed session or flow.
-    pub fn process_frame(&self, frame: &[u8], ts: f64) -> PacketOutcome {
+    pub fn process_frame(&self, frame: &[u8], ts: f64) -> Vec<PacketOutcome> {
         let Some(ip) = ethernet_ip(frame) else {
-            return PacketOutcome::None;
+            return vec![PacketOutcome::None];
         };
+        let mut outcomes = Vec::new();
         let outcome = match ip {
             IpFrame::V4 { src, dst, proto, payload } => {
                 let mut src16 = [0u8; 16]; src16[12..16].copy_from_slice(&src);
@@ -278,9 +292,16 @@ impl CaptureProcessor {
                 self.dispatch(src, dst, 6, proto, &payload, ts)
             }
         };
+        if !matches!(outcome, PacketOutcome::None) {
+            outcomes.push(outcome);
+        }
         let now_ts = if self.live { wall_clock_secs() } else { ts };
-        self.check_session_timeouts(now_ts);
-        outcome
+        outcomes.extend(self.check_all_timeouts(now_ts));
+        if outcomes.is_empty() {
+            vec![PacketOutcome::None]
+        } else {
+            outcomes
+        }
     }
 
     fn dispatch(
@@ -354,6 +375,9 @@ impl CaptureProcessor {
         // `self.sessions.remove/remove_*` call below, otherwise re-acquiring the
         // shard lock deadlocks. All accumulation is scoped to this block.
         {
+            if !self.sessions.contains_key(&key) && self.sessions.len() >= MAX_SESSIONS {
+                return PacketOutcome::None; // Prevent memory DoS from unbounded IKE session creation
+            }
             let mut entry = self.sessions.entry(key.clone()).or_insert_with(|| {
                 SessionState::new(
                     &header,
@@ -513,15 +537,7 @@ impl CaptureProcessor {
             });
         }
 
-        // Timeout check (live mode uses wall clock; file mode uses pcap ts).
-        let now = if self.live { wall_clock_secs() } else { ts };
-        let timed_out = self.flows.check_timeouts(now);
-        if let Some(e) = timed_out.into_iter().next() {
-            return PacketOutcome::Flow(FlowEvent {
-                state: e.state,
-                reason: e.reason,
-            });
-        }
+
 
         PacketOutcome::None
     }
@@ -689,10 +705,12 @@ pub fn parse_pcap_file(path: &str) -> Result<(Vec<SessionEvent>, Vec<FlowEvent>)
 
     while let Ok(packet) = cap.next_packet() {
         let ts = packet.header.ts.tv_sec as f64 + packet.header.ts.tv_usec as f64 / 1_000_000.0;
-        match processor.process_frame(packet.data, ts) {
-            PacketOutcome::IKE(s) => sessions.push(s),
-            PacketOutcome::Flow(f) => flows.push(f),
-            PacketOutcome::None => {}
+        for outcome in processor.process_frame(packet.data, ts) {
+            match outcome {
+                PacketOutcome::IKE(s) => sessions.push(s),
+                PacketOutcome::Flow(f) => flows.push(f),
+                PacketOutcome::None => {}
+            }
         }
     }
 
@@ -732,10 +750,12 @@ pub fn run_live_capture(
         match cap.next_packet() {
             Ok(packet) => {
                 let ts = packet.header.ts.tv_sec as f64 + packet.header.ts.tv_usec as f64 / 1_000_000.0;
-                match processor.process_frame(packet.data, ts) {
-                    PacketOutcome::IKE(s) => sessions.push(s),
-                    PacketOutcome::Flow(f) => flows.push(f),
-                    PacketOutcome::None => {}
+                for outcome in processor.process_frame(packet.data, ts) {
+                    match outcome {
+                        PacketOutcome::IKE(s) => sessions.push(s),
+                        PacketOutcome::Flow(f) => flows.push(f),
+                        PacketOutcome::None => {}
+                    }
                 }
             }
             Err(pcap::Error::TimeoutExpired) => {
@@ -858,8 +878,8 @@ mod tests {
         frame[ike_off + 24..ike_off + 28].copy_from_slice(&[0, 0, 0, 28]); // length
 
         let proc = CaptureProcessor::new(false);
-        let outcome = proc.process_frame(&frame, 0.0);
-        assert!(matches!(outcome, PacketOutcome::None));
+        let outcomes = proc.process_frame(&frame, 0.0);
+        assert!(outcomes.len() == 1 && matches!(outcomes[0], PacketOutcome::None));
         // Session should be accumulated.
         assert_eq!(proc.sessions.len(), 1);
         let (sessions, _) = proc.flush();
@@ -873,8 +893,8 @@ mod tests {
     #[test]
     fn non_ip_frame_ignored() {
         let proc = CaptureProcessor::new(false);
-        let outcome = proc.process_frame(&[0u8; 14], 0.0);
-        assert!(matches!(outcome, PacketOutcome::None));
+        let outcomes = proc.process_frame(&[0u8; 14], 0.0);
+        assert!(outcomes.len() == 1 && matches!(outcomes[0], PacketOutcome::None));
         assert!(proc.sessions.is_empty());
     }
 

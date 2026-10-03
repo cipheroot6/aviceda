@@ -14,7 +14,7 @@ backend:
 	uvicorn main:app --port 8000 --reload
 
 dashboard:
-	cd dashboard && npm run dev
+	cd dashboard && NEXT_TELEMETRY_DISABLED=1 npm run dev
 
 setup-ns:
 	sudo bash scripts/setup-netns.sh

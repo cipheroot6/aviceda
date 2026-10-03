@@ -8,6 +8,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+export NEXT_TELEMETRY_DISABLED=1
+
 # Authenticate sudo in the foreground so the background backend process doesn't get stuck
 echo "[+] Requesting administrative privileges for packet capture..."
 sudo -v

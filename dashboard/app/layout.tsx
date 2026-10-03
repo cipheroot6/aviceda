@@ -1,15 +1,17 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const inter = Inter({
+const inter = localFont({
+  src: "../public/fonts/inter.woff2",
   variable: "--font-sans",
-  subsets: ["latin"],
+  display: "swap",
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const jetbrainsMono = localFont({
+  src: "../public/fonts/jetbrains-mono.woff2",
   variable: "--font-mono",
-  subsets: ["latin"],
+  display: "swap",
 });
 
 import { Sidebar } from "@/components/Sidebar";

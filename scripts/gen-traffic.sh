@@ -9,7 +9,7 @@ cd "$ROOT_DIR"
 
 if [ $# -ne 2 ]; then
   echo "Usage: $0 <scenario> <traffic_type>" >&2
-  echo "  traffic_type: voip | video | web | email | icmp | chat" >&2
+  echo "  traffic_type: voip | video | web | email | icmp | whatsapp" >&2
   exit 1
 fi
 
@@ -61,19 +61,20 @@ case $TRAFFIC in
   icmp)
     timeout 10 ip netns exec vpn-left ping -c 10 -i 0.5 10.0.0.2 || true
     ;;
-  chat)
-    ip netns exec vpn-right nc -lu 5006 >/dev/null &
+  whatsapp)
+    # Simulate WhatsApp traffic on TCP 5222 (standard XMPP/WhatsApp port)
+    ip netns exec vpn-right nc -l 5222 >/dev/null &
     SERVER_PID=$!
     ip netns exec vpn-left bash -c '
       for i in $(seq 1 40); do
-        echo "msg-$i" | timeout 1 nc -u -w0 10.0.0.2 5006
+        echo "wa-msg-$i" | timeout 1 nc -w0 10.0.0.2 5222
         sleep 0.1
       done' || true
     kill $SERVER_PID 2>/dev/null || true
     ;;
   *)
     echo "Unknown traffic type: $TRAFFIC" >&2
-    echo "  traffic_type: voip | video | web | email | icmp | chat" >&2
+    echo "  traffic_type: voip | video | web | email | icmp | whatsapp" >&2
     exit 1
     ;;
 esac

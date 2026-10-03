@@ -166,6 +166,9 @@ impl FlowAccumulator {
         is_outbound: bool,
         timestamp: String,
     ) -> Option<EmittedFlow> {
+        if !self.flows.contains_key(&key) && self.flows.len() >= 10_000 {
+            return None; // Prevent memory DoS from unbounded flow creation
+        }
         let spi = key.spi;
         let mut entry = self.flows.entry(key.clone()).or_insert_with(|| {
             let src_str = crate::format_ip(key.src_ip, ip_version);

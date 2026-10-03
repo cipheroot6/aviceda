@@ -13,16 +13,52 @@ if [ "$EUID" -ne 0 ]; then
   exit 1
 fi
 
+MODE="tunnel"
+IKE_PROPOSAL="aes128-sha256-modp3072"
+ESP_PROPOSAL="aes128gcm16"
+PROTOCOL="esp"
+IPV6=0
+
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --mode) MODE="$2"; shift 2 ;;
+    --ike) IKE_PROPOSAL="$2"; shift 2 ;;
+    --esp) ESP_PROPOSAL="$2"; shift 2 ;;
+    --protocol) PROTOCOL="$2"; shift 2 ;;
+    --ipv6) IPV6=1; shift ;;
+    *) echo "Unknown parameter $1"; exit 1 ;;
+  esac
+done
+
+if [ "$IPV6" -eq 1 ]; then
+  IP_LEFT="fd00::1"
+  IP_RIGHT="fd00::2"
+  TS_LEFT="fd00::1/128"
+  TS_RIGHT="fd00::2/128"
+  OVERLAY_SUBNET="fd00::/126" # 126 is equivalent to /30
+else
+  IP_LEFT="10.0.0.1"
+  IP_RIGHT="10.0.0.2"
+  TS_LEFT="10.0.0.1/32"
+  TS_RIGHT="10.0.0.2/32"
+  OVERLAY_SUBNET="10.0.0.0/30"
+fi
+
+if [ "$MODE" == "transport" ]; then
+  SWANCTL_MODE="transport"
+else
+  SWANCTL_MODE="tunnel"
+fi
+
 echo "[+] Creating per-namespace strongSwan configurations..."
+echo "    Mode: $SWANCTL_MODE | IKE: $IKE_PROPOSAL | ESP: $ESP_PROPOSAL | IPv6: $IPV6"
 
 # Create the namespace-specific /etc overlay directories for swanctl
 mkdir -p /etc/netns/vpn-left/swanctl
 mkdir -p /etc/netns/vpn-right/swanctl
 
-# -----------------------------------------------------------------------------
 # Core strongSwan config for vpn-left (Unique VICI socket)
-# -----------------------------------------------------------------------------
-cat << 'EOF' > /etc/netns/vpn-left/strongswan.conf
+cat << CFG > /etc/netns/vpn-left/strongswan.conf
 charon {
     pid_file = /run/charon-left.pid
     plugins {
@@ -31,12 +67,10 @@ charon {
         }
     }
 }
-EOF
+CFG
 
-# -----------------------------------------------------------------------------
 # Core strongSwan config for vpn-right (Unique VICI socket)
-# -----------------------------------------------------------------------------
-cat << 'EOF' > /etc/netns/vpn-right/strongswan.conf
+cat << CFG > /etc/netns/vpn-right/strongswan.conf
 charon {
     pid_file = /run/charon-right.pid
     plugins {
@@ -45,20 +79,16 @@ charon {
         }
     }
 }
-EOF
+CFG
 
-# -----------------------------------------------------------------------------
-# Configuration for vpn-left (Initiator - 10.0.0.1)
-# -----------------------------------------------------------------------------
-# Restrict permissions on config files containing secrets
 umask 077
-cat << EOF > /etc/netns/vpn-left/swanctl/swanctl.conf
+cat << CFG > /etc/netns/vpn-left/swanctl/swanctl.conf
 connections {
     host2host {
-        local_addrs  = 10.0.0.1
-        remote_addrs = 10.0.0.2
+        local_addrs  = $IP_LEFT
+        remote_addrs = $IP_RIGHT
         version = 2
-        proposals = aes128-sha256-modp3072
+        proposals = $IKE_PROPOSAL
 
         local {
             auth = psk
@@ -71,9 +101,10 @@ connections {
 
         children {
             host2host {
-                local_ts  = 10.0.0.1/32
-                remote_ts = 10.0.0.2/32
-                esp_proposals = aes128gcm16
+                local_ts  = $TS_LEFT
+                remote_ts = $TS_RIGHT
+                ${PROTOCOL}_proposals = $ESP_PROPOSAL
+                mode = $SWANCTL_MODE
             }
         }
     }
@@ -85,18 +116,15 @@ secrets {
         secret = "$VPN_PSK"
     }
 }
-EOF
+CFG
 
-# -----------------------------------------------------------------------------
-# Configuration for vpn-right (Responder - 10.0.0.2)
-# -----------------------------------------------------------------------------
-cat << EOF > /etc/netns/vpn-right/swanctl/swanctl.conf
+cat << CFG > /etc/netns/vpn-right/swanctl/swanctl.conf
 connections {
     host2host {
-        local_addrs  = 10.0.0.2
-        remote_addrs = 10.0.0.1
+        local_addrs  = $IP_RIGHT
+        remote_addrs = $IP_LEFT
         version = 2
-        proposals = aes128-sha256-modp3072
+        proposals = $IKE_PROPOSAL
 
         local {
             auth = psk
@@ -109,9 +137,10 @@ connections {
 
         children {
             host2host {
-                local_ts  = 10.0.0.2/32
-                remote_ts = 10.0.0.1/32
-                esp_proposals = aes128gcm16
+                local_ts  = $TS_RIGHT
+                remote_ts = $TS_LEFT
+                ${PROTOCOL}_proposals = $ESP_PROPOSAL
+                mode = $SWANCTL_MODE
             }
         }
     }
@@ -123,7 +152,7 @@ secrets {
         secret = "$VPN_PSK"
     }
 }
-EOF
+CFG
 
 echo "[+] Killing any existing charon processes in namespaces..."
 ip netns exec vpn-left pkill charon || true
@@ -136,8 +165,6 @@ ip netns exec vpn-left /usr/lib/strongswan/charon --use-syslog &
 
 echo "[+] Waiting for vpn-left charon to initialize..."
 sleep 2
-# Charon has a hardcoded PID file path (/var/run/charon.pid). 
-# Since namespaces share /var/run, we must remove it before starting the second daemon.
 rm -f /var/run/charon.pid /run/charon.pid
 
 ip netns exec vpn-right /usr/lib/strongswan/charon --use-syslog &
@@ -152,22 +179,10 @@ ip netns exec vpn-left swanctl --uri unix:///run/charon-left.vici --load-all
 echo "[+] Initiating IKEv2 tunnel from vpn-left..."
 ip netns exec vpn-left swanctl --uri unix:///run/charon-left.vici --initiate --child host2host
 
-# -----------------------------------------------------------------------------
-# Workaround for host-to-host same-subnet demos: strongSwan's kernel-netlink
-# plugin additionally installs broad `src 10.0.0.0/30 dst 10.0.0.0/30 dir
-# in|out|fwd` "allow" policies (no template). When the traffic selectors match
-# the directly-connected /30 subnet those overlay policies take precedence over
-# the /32 ESP template policies, so outbound traffic bypasses IPsec and crosses
-# the bridge as PLAINTEXT (ESP SAs stay at 0 bytes). Remove the overlays on both
-# netns so the /32 ESP policies actually encrypt. Verified: after removal the
-# outbound ESP SA oseq/pkts increment and bidirectional ping is fully encrypted.
-# (Re-applied on the next setup; a mid-run CREATE_CHILD_SA rekey may re-add them,
-# which is acceptable for the lab since the data plane uses the existing SAs.)
-# -----------------------------------------------------------------------------
 for ns in vpn-left vpn-right; do
     for dir in in out fwd; do
-        ip netns exec "$ns" ip xfrm policy del src 10.0.0.0/30 dst 10.0.0.0/30 dir "$dir" 2>/dev/null \
-            && echo "[i] $ns: removed /30 '$dir' overlay policy"
+        ip netns exec "$ns" ip xfrm policy del src $OVERLAY_SUBNET dst $OVERLAY_SUBNET dir "$dir" 2>/dev/null \
+            && echo "[i] $ns: removed $OVERLAY_SUBNET '$dir' overlay policy"
     done
 done
 

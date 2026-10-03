@@ -91,7 +91,7 @@ async def lifespan(_: FastAPI):
         await db.close_db()
 
 
-app = FastAPI(title="VPN Analyser Backend", lifespan=lifespan)
+app = FastAPI(title="VPN Analyser Backend", lifespan=lifespan, docs_url=None, redoc_url=None)
 
 app.add_middleware(
     CORSMiddleware,
@@ -263,8 +263,19 @@ async def upload_pcap(request: Request, file: UploadFile = File(...), _: None = 
     if vpn_parser is None:
         raise HTTPException(status_code=503, detail="vpn_parser extension not available")
 
+    # Enforce maximum upload size (e.g., 50MB) to prevent memory/disk exhaustion DoS
+    MAX_SIZE = 50 * 1024 * 1024
+    
     with tempfile.NamedTemporaryFile(delete=False, suffix=".pcap") as tmp:
-        shutil.copyfileobj(file.file, tmp)
+        copied = 0
+        while chunk := file.file.read(8192):
+            copied += len(chunk)
+            if copied > MAX_SIZE:
+                tmp.close()
+                import os
+                os.unlink(tmp.name)
+                raise HTTPException(status_code=413, detail="File too large. Maximum size is 50MB.")
+            tmp.write(chunk)
         path = tmp.name
 
     # parse_pcap is synchronous Rust — MUST run in a thread to avoid blocking

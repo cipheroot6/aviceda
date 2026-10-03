@@ -19,14 +19,14 @@ const navigationGroups: NavGroup[] = [
   {
     label: "OVERVIEW",
     items: [
-      { name: "Dashboard", href: "/metadata", icon: FileText },
+      { name: "Dashboard", href: "/", icon: FileText },
     ]
   },
   {
     label: "SECURITY POSTURE",
     items: [
       { name: "Threat Matrix", href: "/threat-matrix", icon: ShieldAlert },
-      { name: "Live Feed", href: "/", icon: Radio },
+      { name: "Live Feed", href: "/live", icon: Radio },
     ]
   },
   {

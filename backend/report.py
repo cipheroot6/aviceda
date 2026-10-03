@@ -15,6 +15,8 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, Tabl
 from reportlab.lib import colors
 from jinja2 import Environment, select_autoescape
 
+from rules import threat_matrix
+
 def _get_styles():
     styles = getSampleStyleSheet()
     styles.add(ParagraphStyle(name='CoverTitle', fontName='Helvetica-Bold', fontSize=28, textColor=colors.HexColor("#1e293b"), alignment=1, spaceAfter=20))
@@ -63,6 +65,7 @@ def _build_session_details(session: dict[str, Any], styles, story):
         ["IKE Anomaly (Model A)", f"{session.get('ike_anomaly_score', 0.0):.2f} / 1.0 (1D-CNN)"],
         ["ESP Heuristics (Model B)", f"Penalty: {session.get('esp_penalty', 0.0):.2f} (XGBoost)"],
         ["Cipher Inference (Model C)", "Extracted from Flow Telemetry"],
+        ["AI Confidence Score", f"{session.get('ai_confidence', 0.5):.2f} / 1.0"],
         ["Retransmission Count", str(session.get("retransmit_count", 0))],
         ["Proposals Count", str(len(session.get("proposals", [])))],
     ]
@@ -77,9 +80,42 @@ def _build_session_details(session: dict[str, Any], styles, story):
     story.append(ml_t)
     story.append(Spacer(1, 15))
 
+    # Threat Matrix
+    story.append(Paragraph("Threat Matrix (MITRE ATT&CK Mapping)", styles['SectionHeader']))
+    hits = session.get("rule_hits", [])
+    matrix = threat_matrix.build_matrix(hits)
+    if matrix:
+        tm_data = [["Tactic", "Severity", "Rule Hits"]]
+        for row in matrix:
+            tactic = row.get("tactic", "Unknown")
+            sev = row.get("severity", "INFO")
+            r_hits = ", ".join([h.get("rule_id", "") for h in row.get("hits", [])])
+            tm_data.append([tactic, sev, r_hits])
+            
+        tm_table = Table(tm_data, colWidths=[150, 70, 280])
+        tm_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('PADDING', (0, 0), (-1, -1), 6),
+        ]))
+        
+        # Color code severities
+        for i, row in enumerate(matrix, start=1):
+            sev = row.get("severity", "")
+            scolor = colors.HexColor("#ef4444") if sev == "CRITICAL" else (colors.HexColor("#f59e0b") if sev == "HIGH" else colors.HexColor("#3b82f6"))
+            tm_table.setStyle(TableStyle([('TEXTCOLOR', (1, i), (1, i), scolor)]))
+            
+        story.append(tm_table)
+    else:
+        story.append(Paragraph("No adversarial tactics identified for this session.", styles['NormalText']))
+    
+    story.append(Spacer(1, 15))
+
     # Rule Hits
     story.append(Paragraph("Deterministic Threat Signatures (Rule Hits)", styles['SectionHeader']))
-    hits = session.get("rule_hits", [])
     if hits:
         hit_data = [["Rule", "Severity", "Description"]]
         for hit in hits:
@@ -184,6 +220,7 @@ def generate_executive_pdf(session: dict[str, Any]) -> bytes:
     return buffer.getvalue()
 
 def generate_html_report(session: dict[str, Any]) -> str:
+    matrix = threat_matrix.build_matrix(session.get("rule_hits", []))
     template_str = """
     <!DOCTYPE html>
     <html lang="en">
@@ -226,11 +263,34 @@ def generate_html_report(session: dict[str, Any]) -> str:
                 <div class="grid">
                     <div class="stat"><span class="stat-label">Verdict</span><span class="stat-value"><span class="badge {{ session.verdict | lower }}">{{ session.verdict }}</span></span></div>
                     <div class="stat"><span class="stat-label">Risk Score</span><span class="stat-value">{{ "%.2f"|format(session.risk_score|float) }} / 1.0</span></div>
+                    <div class="stat"><span class="stat-label">AI Confidence Score</span><span class="stat-value">{{ "%.2f"|format(session.ai_confidence|default(0.5)|float) }} / 1.0</span></div>
                     <div class="stat"><span class="stat-label">IKE Version</span><span class="stat-value">v{{ session.ike_version }}</span></div>
                     <div class="stat"><span class="stat-label">Exchange Type</span><span class="stat-value">{{ session.exchange_type or 'N/A' }}</span></div>
                 </div>
             </div>
             
+            <div class="card">
+                <h2>Threat Matrix (MITRE ATT&CK Mapping)</h2>
+                {% if matrix %}
+                <table>
+                    <tr><th>Tactic</th><th>Severity</th><th>Rule Hits</th></tr>
+                    {% for row in matrix %}
+                    <tr>
+                        <td><strong>{{ row.tactic }}</strong></td>
+                        <td><span class="badge {{ row.severity | lower }}">{{ row.severity }}</span></td>
+                        <td style="font-family: monospace;">
+                            {% for hit in row.hits %}
+                                {{ hit.rule_id }}{% if not loop.last %}, {% endif %}
+                            {% endfor %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </table>
+                {% else %}
+                <p style="color: var(--muted); font-size: 13px; font-style: italic;">No adversarial tactics identified.</p>
+                {% endif %}
+            </div>
+
             <div class="card">
                 <h2>Threat Signatures</h2>
                 {% if session.rule_hits %}
@@ -254,4 +314,4 @@ def generate_html_report(session: dict[str, Any]) -> str:
     """
     env = Environment(autoescape=select_autoescape(['html', 'xml'], default_for_string=True))
     template = env.from_string(template_str)
-    return template.render(session=session)
+    return template.render(session=session, matrix=matrix)

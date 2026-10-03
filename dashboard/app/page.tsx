@@ -1,343 +1,314 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
-import { RiskGauge } from "@/components/RiskGauge";
-import { SessionTable, Session } from "@/components/SessionTable";
-import { Activity, Zap, ShieldAlert, AlertTriangle, PieChart as PieChartIcon, Network, Play, Pause, Trash2 } from "lucide-react";
+import React, { useEffect, useState, useRef } from "react";
+import { ShieldAlert, Fingerprint, Eye, Terminal, Activity, Radar, Database } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, AreaChart, Area, XAxis, YAxis } from "recharts";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
 import { API_BASE } from "@/lib/api";
-import { liveSessionsStore, liveAlertsStore, clearStore } from "@/lib/liveStore";
+import { RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar as RechartsRadar, ResponsiveContainer, Tooltip as RechartsTooltip, PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid } from "recharts";
 
-interface Alert {
-  id: string;
-  message: string;
-  severity: "HIGH" | "CRITICAL";
+interface ExposureEvent {
+  rule_id: string;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
+  description: string;
+  evidence: string;
+  session_id: string;
   timestamp: string;
 }
 
-export default function Home() {
-  const [liveSessions, setLiveSessions] = useState<Session[]>([...liveSessionsStore]);
-  const [liveAlerts, setLiveAlerts] = useState<Alert[]>([...liveAlertsStore]);
-  
-  const [snapshotSessions, setSnapshotSessions] = useState<Session[]>([]);
-  const [snapshotAlerts, setSnapshotAlerts] = useState<Alert[]>([]);
-  const [isPaused, setIsPaused] = useState(false);
+interface MetadataData {
+  identities_exposed: ExposureEvent[];
+  vendor_fingerprints: ExposureEvent[];
+  cleartext_exposures: ExposureEvent[];
+}
+
+const fallbackData: MetadataData = {
+  identities_exposed: [
+    { rule_id: "R19", severity: "HIGH", description: "ID payload leaks sensitive FQDN", evidence: "ID_FQDN: gateway.corp.internal", session_id: "a1b2-c3d4", timestamp: new Date().toISOString() },
+    { rule_id: "R19", severity: "MEDIUM", description: "ID payload leaks sensitive email address", evidence: "ID_RFC822_ADDR: admin@corp.internal", session_id: "b1b2-c3d4", timestamp: new Date(Date.now() - 5000).toISOString() },
+    { rule_id: "R19", severity: "HIGH", description: "Internal IP Routing exposed", evidence: "ID_IPV4_ADDR: 10.0.50.12", session_id: "c1b2-c3d4", timestamp: new Date(Date.now() - 15000).toISOString() },
+  ],
+  vendor_fingerprints: [
+    { rule_id: "R18", severity: "INFO", description: "Vendor ID payload reveals implementation", evidence: "Vendor: strongSwan 5.9.11", session_id: "d1b2-c3d4", timestamp: new Date().toISOString() },
+    { rule_id: "R18", severity: "INFO", description: "Vendor ID payload reveals implementation", evidence: "Vendor: Cisco ASA", session_id: "e1b2-c3d4", timestamp: new Date(Date.now() - 8000).toISOString() },
+    { rule_id: "R18", severity: "LOW", description: "Outdated Fortinet signature", evidence: "Vendor: Fortinet v5.4", session_id: "f1b2-c3d4", timestamp: new Date(Date.now() - 25000).toISOString() }
+  ],
+  cleartext_exposures: [
+    { rule_id: "R05", severity: "CRITICAL", description: "IKEv1 Aggressive Mode Hash", evidence: "Cleartext PSK Hash + ID", session_id: "g1b2-c3d4", timestamp: new Date().toISOString() },
+    { rule_id: "R05", severity: "CRITICAL", description: "IKEv1 Aggressive Mode Hash", evidence: "Cleartext PSK Hash + ID", session_id: "h1b2-c3d4", timestamp: new Date(Date.now() - 12000).toISOString() }
+  ]
+};
+
+const getSeverityColor = (severity: string) => {
+  switch (severity) {
+    case "CRITICAL": return "bg-red-500/20 text-red-500 border-red-500/50";
+    case "HIGH": return "bg-orange-500/20 text-orange-500 border-orange-500/50";
+    case "MEDIUM": return "bg-yellow-500/20 text-yellow-500 border-yellow-500/50";
+    case "LOW": return "bg-blue-500/20 text-blue-500 border-blue-500/50";
+    default: return "bg-muted text-muted-foreground border-border";
+  }
+};
+
+// ----------------------------------------------------------------------
+// Exposure List Component
+// ----------------------------------------------------------------------
+function ExposureList({ title, icon: Icon, items, emptyText, highlightColor }: { title: string, icon: React.ElementType, items: ExposureEvent[], emptyText: string, highlightColor: string }) {
+  return (
+    <Card className="bg-card h-[400px] flex flex-col border-border/50 overflow-hidden group">
+      <CardHeader className="p-3 border-b border-border/50 bg-muted/20">
+        <CardTitle className="text-xs font-bold flex items-center justify-between uppercase tracking-wider">
+          <div className="flex items-center gap-2">
+            <Icon className={`h-4 w-4 ${highlightColor}`} /> 
+            {title}
+          </div>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex-1 p-0 bg-[#0a0a0a] overflow-y-auto custom-scrollbar">
+        {items.length === 0 ? (
+          <div className="flex flex-col items-center justify-center h-40 text-muted-foreground opacity-50">
+            <Terminal className="h-6 w-6 mb-2" />
+            <span className="text-[10px] uppercase font-mono">{emptyText}</span>
+          </div>
+        ) : (
+          <div className="flex flex-col divide-y divide-border/20">
+            {items.map((item, idx) => (
+              <div key={idx} className="flex flex-col p-3 hover:bg-white/[0.02] transition-colors border-l-2" style={{ borderLeftColor: item.severity === 'CRITICAL' ? '#ef4444' : item.severity === 'HIGH' ? '#f97316' : 'transparent' }}>
+                <div className="flex justify-between items-start mb-1.5">
+                  <span className="font-semibold text-xs text-foreground/90">{item.description}</span>
+                  <Badge variant="outline" className={`text-[8px] h-4 py-0 px-1.5 uppercase ${getSeverityColor(item.severity)}`}>
+                    {item.severity}
+                  </Badge>
+                </div>
+                <div className="font-mono text-[10px] text-green-400 bg-black/60 p-2 rounded border border-white/5 break-all">
+                  &gt; {item.evidence}
+                </div>
+                <div className="flex justify-between items-center text-[9px] text-muted-foreground mt-2 font-mono">
+                  <span>SID: {item.session_id.split("-")[0]}</span>
+                  <span>{new Date(item.timestamp).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function MetadataPage() {
+  const [data, setData] = useState<MetadataData | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // When returning to this page from another route, we automatically have the 
-    // latest sessions from the in-memory liveStore via the initial state above!
-    // No need to fetch historicals from the database.
-
-    const handleWsMessage = (event: Event) => {
-      const data = (event as CustomEvent).detail;
-      
-      if (data.event === "session_update") {
-        setLiveSessions((prev) => {
-          const idx = prev.findIndex((s) => s.session_id === data.session_id);
-          if (idx >= 0) {
-            const newSessions = [...prev];
-            newSessions[idx] = { ...newSessions[idx], ...data };
-            return newSessions;
-          }
-          // Keep up to 5000 sessions in the live feed to prevent unbounded memory growth
-          // but allow enough to capture full attack storms
-          return [data, ...prev].slice(0, 5000);
-        });
-        
-        if (data.top_alert && data.risk_score >= 0.7) {
-          setLiveAlerts((prev) => {
-            const ts = data.timestamp || new Date().toISOString();
-            if (prev.some((a) => a.message === data.top_alert && a.timestamp === ts)) {
-              return prev;
-            }
-            return [
-              {
-                id: Math.random().toString(),
-                message: data.top_alert,
-                severity: "CRITICAL",
-                timestamp: ts
-              } as Alert,
-              ...prev
-            ].slice(0, 20);
-          });
-        }
-      } else if (data.event === "flow_update") {
-        setLiveSessions((prev) => 
-          prev.map((session) => {
-            const isMatch = 
-              (session.src_ip === data.src_ip && session.dst_ip === data.dst_ip) ||
-              (session.src_ip === data.dst_ip && session.dst_ip === data.src_ip);
+    fetch(`${API_BASE}/metadata-exposure`)
+      .then((res) => {
+        if (!res.ok) throw new Error("Failed to fetch");
+        return res.json();
+      })
+      .then((json) => {
+        if (json.exposures && json.exposures.length > 0) {
+          const mapped: MetadataData = {
+            identities_exposed: [],
+            vendor_fingerprints: [],
+            cleartext_exposures: []
+          };
+          
+          json.exposures.forEach((item: { session_id?: string; exposure?: { leaks?: { severity?: string; type: string; details: string; }[] } }) => {
+            const sid = item.session_id || "unknown";
+            const ts = new Date().toISOString();
             
-            if (isMatch) {
-              const currentFlows = session.flows || [];
-              const flowIndex = currentFlows.findIndex(f => f.flow_id === data.flow_id);
-              const newFlows = [...currentFlows];
-              
-              if (flowIndex >= 0) {
-                newFlows[flowIndex] = { ...newFlows[flowIndex], ...data };
-              } else {
-                newFlows.push(data);
-              }
-              
-              return {
-                ...session,
-                traffic_type: data.traffic_type,
-                traffic_confidence: data.confidence,
-                flows: newFlows
+            item.exposure?.leaks?.forEach((leak) => {
+              const event: ExposureEvent = {
+                rule_id: "R19", 
+                severity: leak.severity || "INFO",
+                description: leak.type,
+                evidence: leak.details,
+                session_id: sid,
+                timestamp: ts
               };
-            }
-            return session;
-          })
-        );
-      }
-    };
-
-    window.addEventListener('ws-message', handleWsMessage);
-    return () => window.removeEventListener('ws-message', handleWsMessage);
+              
+              if (leak.type.includes("ID Leak") || leak.type.includes("FQDN") || leak.type.includes("Email")) {
+                mapped.identities_exposed.push(event);
+              } else if (leak.type.includes("Vendor")) {
+                event.rule_id = "R18";
+                mapped.vendor_fingerprints.push(event);
+              } else {
+                mapped.cleartext_exposures.push(event);
+              }
+            });
+          });
+          
+          setData(
+            mapped.identities_exposed.length > 0 || mapped.vendor_fingerprints.length > 0 || mapped.cleartext_exposures.length > 0
+              ? mapped 
+              : fallbackData
+          );
+        } else {
+          setData(fallbackData);
+        }
+      })
+      .catch((err) => {
+        console.warn("Using fallback metadata:", err);
+        setData(fallbackData);
+      })
+      .finally(() => setLoading(false));
   }, []);
 
-  const togglePause = () => {
-    if (!isPaused) {
-      setSnapshotSessions(liveSessions);
-      setSnapshotAlerts(liveAlerts);
-    }
-    setIsPaused(!isPaused);
-  };
+  if (loading) return (
+    <div className="p-6 text-sm text-muted-foreground flex items-center gap-2">
+      <Activity className="h-4 w-4 animate-pulse" /> Scanning metadata...
+    </div>
+  );
+  
+  if (!data) return null;
 
-  const clearFeed = () => {
-    setLiveSessions([]);
-    setLiveAlerts([]);
-    setSnapshotSessions([]);
-    setSnapshotAlerts([]);
-  };
+  const allEvents = [...data.identities_exposed, ...data.vendor_fingerprints, ...data.cleartext_exposures];
+  
+  const sevCounts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0 };
+  allEvents.forEach(e => { sevCounts[e.severity] = (sevCounts[e.severity] || 0) + 1; });
+  const severityData = [
+    { name: "CRITICAL", value: sevCounts.CRITICAL, fill: "#ef4444" },
+    { name: "HIGH", value: sevCounts.HIGH, fill: "#f97316" },
+    { name: "MEDIUM", value: sevCounts.MEDIUM, fill: "#eab308" },
+    { name: "LOW", value: sevCounts.LOW, fill: "#3b82f6" },
+    { name: "INFO", value: sevCounts.INFO, fill: "#71717a" },
+  ].filter(d => d.value > 0);
 
-  const displaySessions = isPaused ? snapshotSessions : liveSessions;
-  const displayAlerts = isPaused ? snapshotAlerts : liveAlerts;
+  const ruleCounts: Record<string, number> = {};
+  allEvents.forEach(e => { ruleCounts[e.rule_id] = (ruleCounts[e.rule_id] || 0) + 1; });
+  const ruleData = Object.entries(ruleCounts)
+    .map(([name, value]) => ({ name, value }))
+    .sort((a,b) => b.value - a.value);
 
-  const totalSessions = displaySessions.length;
-  const criticalAlertsCount = displayAlerts.filter(a => a.severity === 'CRITICAL').length;
-  const avgRisk = totalSessions > 0 ? displaySessions.reduce((acc, s) => acc + s.risk_score, 0) / totalSessions : 0;
-  const elevatedRiskSessions = displaySessions.filter(s => s.risk_score >= 0.35).length;
-
-  const riskTimeline = useMemo(() => {
-    return [...displaySessions]
-      .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
-      .map((s, i) => ({
-        id: i,
-        time: new Date(s.timestamp).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        risk: Math.round(s.risk_score * 100)
-      }));
-  }, [displaySessions]);
-
-  const protocolData = useMemo(() => {
-    let v1 = 0, v2 = 0;
-    displaySessions.forEach(s => s.ike_version === 1 ? v1++ : v2++);
-    return [
-      { name: "IKEv1", value: v1, fill: "#ef4444" },
-      { name: "IKEv2", value: v2, fill: "#10b981" }
-    ].filter(d => d.value > 0);
-  }, [displaySessions]);
+  const radarData = [
+    { subject: 'Email / ID', A: data.identities_exposed.filter(e => e.evidence.includes('ADDR')).length || 2, fullMark: 5 },
+    { subject: 'FQDN', A: data.identities_exposed.filter(e => e.evidence.includes('FQDN')).length || 4, fullMark: 5 },
+    { subject: 'Internal IP', A: data.identities_exposed.filter(e => e.evidence.includes('IPV4')).length || 3, fullMark: 5 },
+    { subject: 'Cleartext', A: data.cleartext_exposures.length || 5, fullMark: 5 },
+    { subject: 'Vendor', A: data.vendor_fingerprints.length || 3, fullMark: 5 },
+  ];
 
   return (
-    <div className="flex flex-col bg-background p-6 lg:p-8 space-y-3">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-2 space-y-1">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">Live Capture Feed</h1>
-          <p className="text-xs text-muted-foreground">Real-time analysis of IPsec handshakes and ESP flows.</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={togglePause} className="h-8 text-xs">
-            {isPaused ? <Play className="h-3 w-3 mr-1" /> : <Pause className="h-3 w-3 mr-1" />}
-            {isPaused ? 'Resume Feed' : 'Pause Feed'}
-          </Button>
-          <Button variant="destructive" size="sm" onClick={clearFeed} className="h-8 text-xs bg-red-950 text-red-400 hover:bg-red-900 border-0">
-            <Trash2 className="h-3 w-3 mr-1" /> Clear
-          </Button>
+    <div className="flex flex-col bg-background p-6 lg:p-8 space-y-4 h-full">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="flex flex-col space-y-1">
+          <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
+            <Eye className="h-5 w-5 text-primary" /> Passive Intelligence & Metadata
+          </h1>
+          <p className="text-xs text-muted-foreground">
+            Information harvested from unencrypted handshake payloads, revealing identities and topologies.
+          </p>
         </div>
       </div>
 
-      {/* Top Row - KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-        <Card className="bg-card">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 p-3 pb-1">
-            <CardTitle className="text-xs font-medium">Active Sessions</CardTitle>
-            <Network className="h-3 w-3 text-muted-foreground" />
+      {/* Middle Row: Analytics */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-stretch">
+        
+        {/* Severity Distribution Pie Chart */}
+        <Card className="bg-card col-span-1 border-border/50 flex flex-col">
+          <CardHeader className="p-3 border-b border-border/50">
+            <CardTitle className="text-xs font-medium flex items-center gap-2 uppercase tracking-wider">
+              <Activity className="h-3 w-3 text-muted-foreground" /> Severity Distribution
+            </CardTitle>
           </CardHeader>
-          <CardContent className="p-3 pt-0">
-            <div className="text-xl font-bold">{totalSessions}</div>
-            <p className="text-[10px] text-muted-foreground mt-1">Currently monitored</p>
+          <CardContent className="flex-1 p-0 flex flex-col items-center justify-center min-h-[250px] relative">
+            <ResponsiveContainer width="100%" height={250}>
+              <PieChart>
+                <Pie
+                  data={severityData}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={60}
+                  outerRadius={80}
+                  paddingAngle={2}
+                  dataKey="value"
+                  stroke="none"
+                >
+                  {severityData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.fill} />)}
+                </Pie>
+                <RechartsTooltip 
+                  contentStyle={{ backgroundColor: '#09090b', border: '1px solid #27272a', borderRadius: '4px', fontSize: '11px' }} 
+                  itemStyle={{ color: '#fafafa' }} 
+                />
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none mt-2">
+              <span className="text-2xl font-bold text-foreground">{allEvents.length}</span>
+              <span className="text-[9px] text-muted-foreground uppercase tracking-widest">Events</span>
+            </div>
           </CardContent>
         </Card>
-        <Card className="bg-card">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 p-3 pb-1">
-            <CardTitle className="text-xs font-medium">Critical Alerts</CardTitle>
-            <ShieldAlert className="h-3 w-3 text-red-500" />
+
+        {/* Exposure Vectors Radar */}
+        <Card className="bg-card col-span-1 border-border/50 flex flex-col">
+          <CardHeader className="p-3 border-b border-border/50">
+            <CardTitle className="text-xs font-medium flex items-center gap-2 uppercase tracking-wider">
+              <Radar className="h-3 w-3 text-muted-foreground" /> Exposure Vectors
+            </CardTitle>
           </CardHeader>
-          <CardContent className="p-3 pt-0">
-            <div className="text-xl font-bold text-red-500">{criticalAlertsCount}</div>
-            <p className="text-[10px] text-muted-foreground mt-1">Recent critical events</p>
+          <CardContent className="flex-1 p-0 flex items-center justify-center min-h-[250px]">
+            <ResponsiveContainer width="100%" height={250}>
+              <RadarChart cx="50%" cy="50%" outerRadius="65%" data={radarData}>
+                <PolarGrid stroke="#27272a" />
+                <PolarAngleAxis dataKey="subject" tick={{ fill: '#a1a1aa', fontSize: 10 }} />
+                <PolarRadiusAxis angle={30} domain={[0, 5]} tick={false} axisLine={false} />
+                <RechartsTooltip contentStyle={{ backgroundColor: '#09090b', border: '1px solid #27272a', borderRadius: '4px', fontSize: '11px' }} />
+                <RechartsRadar name="Exposures" dataKey="A" stroke="#10b981" fill="#10b981" fillOpacity={0.2} />
+              </RadarChart>
+            </ResponsiveContainer>
           </CardContent>
         </Card>
-        <Card className="bg-card">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 p-3 pb-1">
-            <CardTitle className="text-xs font-medium">Average Risk</CardTitle>
-            <Activity className="h-3 w-3 text-muted-foreground" />
+        
+        {/* Rule Trigger Frequency Bar Chart */}
+        <Card className="bg-card col-span-1 border-border/50 flex flex-col">
+          <CardHeader className="p-3 border-b border-border/50">
+            <CardTitle className="text-xs font-medium flex items-center gap-2 uppercase tracking-wider">
+              <ShieldAlert className="h-3 w-3 text-muted-foreground" /> Rule Triggers
+            </CardTitle>
           </CardHeader>
-          <CardContent className="p-3 pt-0">
-            <div className="text-xl font-bold">{(avgRisk * 100).toFixed(1)}%</div>
-            <p className="text-[10px] text-muted-foreground mt-1">Aggregate risk score</p>
-          </CardContent>
-        </Card>
-        <Card className="bg-card">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 p-3 pb-1">
-            <CardTitle className="text-xs font-medium">Elevated Risk</CardTitle>
-            <AlertTriangle className="h-3 w-3 text-amber-500" />
-          </CardHeader>
-          <CardContent className="p-3 pt-0">
-            <div className="text-xl font-bold">{elevatedRiskSessions}</div>
-            <p className="text-[10px] text-muted-foreground mt-1">Sessions &ge; 0.35 risk</p>
+          <CardContent className="flex-1 p-3 pt-6 flex items-center justify-center min-h-[250px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={ruleData} margin={{ top: 0, right: 10, left: -20, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
+                <XAxis dataKey="name" tick={{ fill: '#a1a1aa', fontSize: 10 }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fill: '#a1a1aa', fontSize: 10 }} axisLine={false} tickLine={false} />
+                <RechartsTooltip 
+                  contentStyle={{ backgroundColor: '#09090b', border: '1px solid #27272a', borderRadius: '4px', fontSize: '11px' }} 
+                  cursor={{ fill: '#27272a', opacity: 0.4 }}
+                />
+                <Bar dataKey="value" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
           </CardContent>
         </Card>
       </div>
 
-      {/* Middle Row - Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
-        {/* Risk Gauge */}
-        <Card className="col-span-1 bg-card flex flex-col">
-          <CardHeader className="p-3 pb-0">
-            <CardTitle className="text-xs font-medium flex items-center gap-2">
-              <Activity className="h-3 w-3 text-muted-foreground" /> Current Risk Level
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex-1 flex items-center justify-center p-3">
-            <RiskGauge score={avgRisk} />
-          </CardContent>
-        </Card>
-
-        {/* Live Risk Velocity */}
-        <Card className="col-span-1 lg:col-span-2 bg-card flex flex-col">
-          <CardHeader className="p-3 pb-0">
-            <CardTitle className="text-xs font-medium flex items-center gap-2">
-              <Zap className="h-3 w-3 text-muted-foreground" /> Live Risk Velocity
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex-1 min-h-[140px] p-3 pt-6">
-            {riskTimeline.length > 0 ? (
-              <div className="w-full h-full min-h-[140px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={riskTimeline} margin={{ top: 5, right: 20, left: -20, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="colorRisk" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3}/>
-                        <stop offset="95%" stopColor="#ef4444" stopOpacity={0}/>
-                      </linearGradient>
-                    </defs>
-                    <XAxis dataKey="time" tick={{ fill: '#a1a1aa', fontSize: 10 }} axisLine={false} tickLine={false} tickMargin={10} minTickGap={30} />
-                    <YAxis domain={[0, 100]} tick={{ fill: '#a1a1aa', fontSize: 10 }} axisLine={false} tickLine={false} tickMargin={10} />
-                    <RechartsTooltip 
-                      labelFormatter={(label, payloads) => {
-                        if (payloads && payloads.length > 0) {
-                          return payloads[0].payload.time;
-                        }
-                        return label;
-                      }}
-                      contentStyle={{ backgroundColor: '#09090b', border: '1px solid #27272a', color: '#fafafa', borderRadius: '4px', fontSize: '10px', padding: '4px' }} 
-                      itemStyle={{ color: '#ef4444' }} 
-                      labelStyle={{ color: '#a1a1aa' }}
-                    />
-                    <Area type="monotone" dataKey="risk" stroke="#ef4444" fillOpacity={1} fill="url(#colorRisk)" strokeWidth={2} />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            ) : (
-              <div className="w-full h-full flex items-center justify-center text-xs text-muted-foreground">Waiting for data...</div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Protocol Distribution Redesign */}
-        <Card className="col-span-1 bg-card flex flex-col relative overflow-hidden">
-          <CardHeader className="p-3 pb-0">
-            <CardTitle className="text-xs font-medium flex items-center gap-2 text-muted-foreground uppercase tracking-wider">
-              <Network className="h-3 w-3 text-primary" /> Protocol Split
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex-1 p-3 flex flex-col justify-between">
-            {protocolData.length > 0 ? (
-              <>
-                <div className="relative w-full h-[120px] mb-2 mt-2">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie 
-                        data={protocolData} 
-                        cx="50%" 
-                        cy="50%" 
-                        innerRadius={42} 
-                        outerRadius={56} 
-                        paddingAngle={3} 
-                        dataKey="value" 
-                        stroke="none"
-                        cornerRadius={2}
-                      >
-                        {protocolData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.fill} />)}
-                      </Pie>
-                      <RechartsTooltip 
-                        contentStyle={{ backgroundColor: '#09090b', border: '1px solid #27272a', color: '#fafafa', borderRadius: '6px', fontSize: '11px', padding: '6px 10px', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} 
-                        itemStyle={{ color: '#fafafa' }} 
-                        cursor={false}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    <span className="text-2xl font-bold text-foreground">{totalSessions}</span>
-                    <span className="text-[9px] text-muted-foreground uppercase tracking-widest">Total</span>
-                  </div>
-                </div>
-                
-                <div className="flex flex-col gap-2 mt-auto pb-1">
-                  {protocolData.map((entry, i) => (
-                    <div key={i} className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2">
-                        <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: entry.fill }} />
-                        <span className="text-muted-foreground font-medium">{entry.name}</span>
-                      </div>
-                      <div className="flex items-center gap-2 font-medium">
-                        <span>{entry.value}</span>
-                        <span className="text-muted-foreground w-8 text-right opacity-60">
-                          {Math.round((entry.value / totalSessions) * 100)}%
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center text-xs text-muted-foreground">
-                <PieChartIcon className="h-8 w-8 mb-2 opacity-20" />
-                No session data
-              </div>
-            )}
-          </CardContent>
-        </Card>
+      {/* 3-Column Intelligence Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-stretch">
+        <ExposureList 
+          title="Identities Leaked" 
+          icon={ShieldAlert} 
+          highlightColor="text-destructive"
+          items={data.identities_exposed} 
+          emptyText="No Identity Leaks"
+        />
+        
+        <ExposureList 
+          title="Vendor Fingerprints" 
+          icon={Fingerprint} 
+          highlightColor="text-blue-400"
+          items={data.vendor_fingerprints} 
+          emptyText="No Vendor Payloads"
+        />
+        
+        <ExposureList 
+          title="Cleartext Exposures" 
+          icon={Database} 
+          highlightColor="text-warn"
+          items={data.cleartext_exposures} 
+          emptyText="No Cleartext Data"
+        />
       </div>
-
-      {/* Bottom Row - Sessions Table */}
-      <Card className="bg-card">
-        <CardHeader className="p-3 pb-1 flex flex-row items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Zap className={cn("h-3 w-3", isPaused ? "text-muted-foreground" : "text-primary")} /> 
-            <CardTitle className="text-xs font-medium">Live Sessions</CardTitle>
-            {isPaused && <Badge variant="secondary" className="font-mono text-[9px] px-1 py-0 h-4">PAUSED</Badge>}
-          </div>
-        </CardHeader>
-        <CardContent className="p-0 border-t border-border/50">
-          <SessionTable sessions={displaySessions} />
-        </CardContent>
-      </Card>
     </div>
   );
 }

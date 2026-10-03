@@ -34,7 +34,7 @@ MODEL_B_PATH = MODEL_DIR / "model_b.onnx"
 MODEL_C_PATH = MODEL_DIR / "model_c.onnx"
 
 # Model B traffic classes (plan_rust.md §4.4).
-TRAFFIC_CLASSES = ("VoIP", "VideoStream", "WebBrowsing", "Email", "ICMP", "Chat")
+TRAFFIC_CLASSES = ("VoIP", "VideoStream", "WebBrowsing", "Email", "ICMP", "WhatsApp")
 
 # Placeholder anomaly label when Model A is unavailable.
 _PLACEHOLDER_LABEL = "suspicious"
