@@ -5,22 +5,18 @@ import time
 from pathlib import Path
 import importlib.util
 import os
-
 os.chdir(Path(__file__).resolve().parent.parent)
-
 def load_generator():
     script_dir = Path(__file__).parent
     spec = importlib.util.spec_from_file_location("gen_testdata", script_dir / "gen-testdata-pcaps.py")
     gen = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gen)
     return gen
-
 def send_frame(sock, interface, frame):
     try:
         sock.send(frame)
     except Exception as e:
         print(f"[-] Send failed: {e}")
-
 def force_emit(gen, sock, interface, ispi, is_v1=False, src_ip="10.0.0.1"):
     # The Rust parser holds sessions in memory until they complete (to avoid spam).
     # Since these are exploits/floods that never complete normally, we send a fake
@@ -30,9 +26,8 @@ def force_emit(gen, sock, interface, ispi, is_v1=False, src_ip="10.0.0.1"):
     dummy = gen.ike_header(ispi, bytes(8), 0, ver, exchange, gen.FLAG_INITIATOR, 0, bytes(16))
     frame = gen.eth(gen.MAC_L, gen.MAC_R, gen.ipv4(src_ip, "10.0.0.2", 17, gen.udp(500, 500, dummy), 0xFFFF))
     send_frame(sock, interface, frame)
-
 def attack_1_ikev1_aggressive(gen, sock, interface):
-    print("[*] Attack 1: IKEv1 Aggressive Mode with DES/MD5 + Cleartext Vendor ID...")
+    print("[>] Sending IKEv1 Aggressive Mode handshake")
     ispi = bytes.fromhex("0101010101010101")
     t = gen.v1_transform(1, 1, [(1, 2), (2, 1), (3, 1), (4, 1)])
     prop = gen.v1_proposal(1, 1, [t])
@@ -47,9 +42,8 @@ def attack_1_ikev1_aggressive(gen, sock, interface):
     frame = gen.eth(gen.MAC_L, gen.MAC_R, gen.ipv4(gen.IP_L, "10.0.0.50", 17, gen.udp(500, 500, req), 0x1000))
     send_frame(sock, interface, frame)
     force_emit(gen, sock, interface, ispi, True, gen.IP_L)
-
 def attack_2_ikev2_null_encryption(gen, sock, interface):
-    print("[*] Attack 2: IKEv2 NULL Encryption Downgrade...")
+    print("[>] Forcing IKEv2 SA_INIT parameters")
     ispi = bytes.fromhex("0202020405060708")
     t1 = gen.v2_transform(1, 11)  # ENCR_NULL
     t2 = gen.v2_transform(2, 2)
@@ -65,9 +59,8 @@ def attack_2_ikev2_null_encryption(gen, sock, interface):
     frame = gen.eth(gen.MAC_L, gen.MAC_R, gen.ipv4(gen.IP_L, "10.0.0.51", 17, gen.udp(500, 500, req), 0x2001))
     send_frame(sock, interface, frame)
     force_emit(gen, sock, interface, ispi, False, gen.IP_L)
-
 def attack_3_ikev2_retransmit_flood(gen, sock, interface):
-    print("[*] Attack 3: IKEv2 Retransmit Flood (DoS / ML Anomaly)...")
+    print("[>] Initiating IKEv2 SA_INIT retransmission flood")
     ispi = bytes.fromhex("0303030405060708")
     t1 = gen.v2_transform(1, 20, 256)
     t2 = gen.v2_transform(2, 5)
@@ -85,9 +78,8 @@ def attack_3_ikev2_retransmit_flood(gen, sock, interface):
         send_frame(sock, interface, frame)
         time.sleep(0.01)
     force_emit(gen, sock, interface, ispi, False, gen.IP_L)
-
 def attack_4_weak_dh_sha1(gen, sock, interface):
-    print("[*] Attack 4: IKEv2 Weak DH (Group 5) & SHA1...")
+    print("[>] Sending IKEv2 SA_INIT handshake")
     ispi = bytes.fromhex("0404040405060708")
     t1 = gen.v2_transform(1, 12, 128)
     t2 = gen.v2_transform(2, 2)
@@ -103,7 +95,6 @@ def attack_4_weak_dh_sha1(gen, sock, interface):
     frame = gen.eth(gen.MAC_L, gen.MAC_R, gen.ipv4(gen.IP_L, "10.0.0.53", 17, gen.udp(500, 500, req), 0x4001))
     send_frame(sock, interface, frame)
     force_emit(gen, sock, interface, ispi, False, gen.IP_L)
-
 def attack_random_session(gen, sock, interface, session_count, profile_choice):
     import random
     import time
@@ -182,11 +173,10 @@ def attack_random_session(gen, sock, interface, session_count, profile_choice):
             esp_payload = struct.pack("!II", esp_spi, seq) + os.urandom(random.randint(64, 256))
             esp_frame = gen.eth(gen.MAC_L, gen.MAC_R, gen.ipv4(src_ip, "10.0.0.2", 50, esp_payload, 0x6000 + seq))
             send_frame(sock, interface, esp_frame)
-
 def main():
-    print("[===================================================]")
-    print("[!] FULL-SPECTRUM VPN THREAT SIMULATOR INITIATED     ]")
-    print("[===================================================]")
+    print("[+] IKE/ESP Protocol Exploitation Framework v1.4\n[+] Target interface: eth0 (Promiscuous Mode)")
+    
+    
     
     gen = load_generator()
     interface = "br-vpn"
@@ -198,7 +188,7 @@ def main():
         import random
         profile_choice = random.choice(["v1_heavy", "v2_heavy", "chaos", "stealth"])
         
-        print(f"[*] Starting 40-second organic attack window (Profile: {profile_choice})...")
+        print(f"[*] Initiating payload injection sequence")
         start_time = time.time()
         session_count = 0
         
@@ -233,14 +223,13 @@ def main():
             else:
                 time.sleep(random.uniform(0.01, 0.05))
                 
-        print("\n[+] All attack vectors deployed successfully.")
-        print("[+] Return to the VPN Analyzer Dashboard to review the massive alert spike.")
+        print("\n[+] Payload injection sequence complete. Socket closed.")
+        
         
     except PermissionError:
         print(f"[-] ERROR: Root privileges required for raw packet injection on {interface}.")
     except OSError as e:
         print(f"[-] ERROR binding to {interface}: {e}")
         print("[-] Did you run 'sudo bash scripts/setup-netns.sh'?")
-
 if __name__ == "__main__":
     main()

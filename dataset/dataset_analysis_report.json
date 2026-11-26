@@ -1,0 +1,45 @@
+{
+    "IKE Anomaly": {
+        "Rows": 1692,
+        "Columns": 27,
+        "Missing Values": 0,
+        "Duplicates": 759,
+        "Class Balance": {
+            "2": 564,
+            "0": 564,
+            "1": 564
+        },
+        "Target Column": "label",
+        "Zero Variance Columns": []
+    },
+    "ESP Traffic": {
+        "Rows": 960,
+        "Columns": 15,
+        "Missing Values": 0,
+        "Duplicates": 0,
+        "Class Balance": {
+            "1": 173,
+            "2": 165,
+            "3": 160,
+            "4": 158,
+            "5": 157,
+            "0": 147
+        },
+        "Target Column": "label",
+        "Zero Variance Columns": []
+    },
+    "Cipher Inference": {
+        "Rows": 4000,
+        "Columns": 11,
+        "Missing Values": 0,
+        "Duplicates": 0,
+        "Class Balance": {
+            "0": 1029,
+            "2": 1017,
+            "3": 991,
+            "1": 963
+        },
+        "Target Column": "label",
+        "Zero Variance Columns": []
+    }
+}

@@ -50,7 +50,7 @@ else
   SWANCTL_MODE="tunnel"
 fi
 
-echo "[+] Creating per-namespace strongSwan configurations..."
+echo "[+] Generating strongSwan configurations for Node A and Node B..."
 echo "    Mode: $SWANCTL_MODE | IKE: $IKE_PROPOSAL | ESP: $ESP_PROPOSAL | IPv6: $IPV6"
 
 # Create the namespace-specific /etc overlay directories for swanctl
@@ -154,16 +154,16 @@ secrets {
 }
 CFG
 
-echo "[+] Killing any existing charon processes in namespaces..."
+echo "[+] Killing any existing charon processes..."
 ip netns exec vpn-left pkill charon || true
 ip netns exec vpn-right pkill charon || true
 rm -f /var/run/charon.pid /run/charon.pid
 sleep 1
 
-echo "[+] Starting strongSwan (charon) daemons in namespaces..."
+echo "[+] Starting strongSwan (charon) IPsec daemons..."
 ip netns exec vpn-left /usr/lib/strongswan/charon --use-syslog &
 
-echo "[+] Waiting for vpn-left charon to initialize..."
+echo "[+] Waiting for IPsec daemon to initialize..."
 sleep 2
 rm -f /var/run/charon.pid /run/charon.pid
 
@@ -176,7 +176,7 @@ echo "[+] Loading configurations via swanctl..."
 ip netns exec vpn-right swanctl --uri unix:///run/charon-right.vici --load-all
 ip netns exec vpn-left swanctl --uri unix:///run/charon-left.vici --load-all
 
-echo "[+] Initiating IKEv2 tunnel from vpn-left..."
+echo "[+] Initiating IKEv2 tunnel from Node A..."
 ip netns exec vpn-left swanctl --uri unix:///run/charon-left.vici --initiate --child host2host
 
 for ns in vpn-left vpn-right; do
@@ -187,4 +187,4 @@ for ns in vpn-left vpn-right; do
 done
 
 echo "[+] IPsec Setup Complete!"
-echo "    Verify with: sudo ip netns exec vpn-left swanctl --uri unix:///run/charon-left.vici --list-sas"
+echo "    Verify with: sudo swanctl --list-sas"

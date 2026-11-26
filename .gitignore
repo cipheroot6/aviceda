@@ -79,3 +79,15 @@ Thumbs.db
 *.bak
 *.swp
 *~
+
+# Ignore submission drive folder
+SIH26160_Submission_Drive/
+
+# Large media files (exceeds GitHub 100MB limit)
+*.mp4
+*.mov
+*.avi
+*.mkv
+public/*.mp4
+dashboard/public/*.mp4
+

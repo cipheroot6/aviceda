@@ -331,6 +331,30 @@ def build_s5() -> list[tuple[int, int, bytes]]:
         
     return packets
 
+def build_s6() -> list[tuple[int, int, bytes]]:
+    # s6: IKEv1 Main Mode -> Hits R17
+    ispi = bytes.fromhex("0505050505060708")
+    transform = v1_transform(1, 1, [(1, 7), (2, 2), (4, 2), (11, 128)]) # AES, SHA1, DH2
+    proposal = v1_proposal(1, 1, [transform])
+    sa = v1_sa_payload(0, [proposal]) # Next = 0 (none)
+    
+    body = sa
+    req = ike_header(ispi, bytes(8), 1, IKEV1, 2, FLAG_INITIATOR, 0, body) # Exch 2 = Main Mode
+    frame = eth(MAC_L, MAC_R, ipv4(IP_L, "10.0.0.54", 17, udp(500, 500, req), 0x5001))
+    
+    return [(0, 0, frame)]
+
+def build_s7() -> list[tuple[int, int, bytes]]:
+    # s7: IKEv2 Vendor ID Exposure -> Hits R18
+    ispi = bytes.fromhex("0606060605060708")
+    # Vendor ID payload (43). Next payload = 0.
+    vendor_id_payload = bytes([0, 0]) + struct.pack("!H", 4 + 16) + b"Cisco-IOS-15.4.1"
+    
+    req = ike_header(ispi, bytes(8), 43, IKEV2, EXCH_V2_SA_INIT, FLAG_INITIATOR, 0, vendor_id_payload)
+    frame = eth(MAC_L, MAC_R, ipv4(IP_L, "10.0.0.55", 17, udp(500, 500, req), 0x6001))
+    
+    return [(0, 0, frame)]
+
 def main() -> None:
     TESTDATA.mkdir(exist_ok=True)
     write_pcap("s1_gold_voip.pcap", build_s1())
@@ -338,6 +362,8 @@ def main() -> None:
     write_pcap("s3_null_encryption.pcap", build_s3())
     write_pcap("s4_weak_dh_sha1.pcap", build_s4())
     write_pcap("s5_retransmit_flood.pcap", build_s5())
+    write_pcap("s6_ikev1_main_mode.pcap", build_s6())
+    write_pcap("s7_vendor_id_exposure.pcap", build_s7())
 
 if __name__ == "__main__":
     main()
