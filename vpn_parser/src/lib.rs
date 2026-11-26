@@ -19,6 +19,9 @@ mod capture;
 mod models;
 mod parser;
 
+#[cfg(test)]
+mod tests;
+
 use crate::capture::{parse_pcap_file, run_live_capture};
 use crate::models::{flow_to_py, session_to_py, ESPFlow, IKESession};
 

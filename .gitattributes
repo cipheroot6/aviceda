@@ -1,0 +1,7 @@
+# Exclude third-party / vendored / minified assets from GitHub language statistics
+dashboard/public/** linguist-vendored
+dashboard/components/ui/** linguist-vendored
+*.config.mjs linguist-vendored
+
+# Scoped testbed & simulation scripts (test harness, not core product)
+scripts/** linguist-vendored
