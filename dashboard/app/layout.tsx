@@ -20,8 +20,12 @@ import { GlobalWebSocket } from "@/components/GlobalWebSocket";
 import { ThemeProvider } from "@/components/ThemeProvider";
 
 export const metadata: Metadata = {
-  title: "VPN Analyzer",
-  description: "IPsec VPN Protocol Analyzer & Security Assessment Framework",
+  title: "Aviceda — IPsec VPN Traffic Analyzer",
+  description: "AI-Powered IPsec VPN Protocol Analyzer & Automated Security Assessment Framework",
+  icons: {
+    icon: "/favicon.ico",
+    apple: "/logo-square.png",
+  },
   other: {
     "darkreader-lock": "true",
   },

@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🛡️ VPN Analyser
+<img src="public/logo.png" alt="Aviceda Logo" width="160" />
+
+# Aviceda
 ### AI-Powered IPsec VPN Protocol Analyzer & Automated Security Assessment Framework
 
 [![Smart India Hackathon 2026](https://img.shields.io/badge/SIH-2026_Problem_SIH26160-blue?style=for-the-badge&logo=shield)](https://www.sih.gov.in)
@@ -62,7 +64,7 @@ Watch the complete **5-minute system demonstration** showcasing live traffic sni
 Standard network security analyzers either rely on manual Wireshark inspection—requiring scarce, highly specialized cryptanalytic skills—or demand access to private session keys to decrypt tunnel traffic. In military, intelligence, and high-assurance banking environments, **decrypting payload traffic is strictly unacceptable** due to operational security and compliance regulations. Furthermore, conventional Python sniffers suffer from severe packet drops under line-rate traffic due to Global Interpreter Lock (GIL) contention and Garbage Collection (GC) pauses.
 
 ### Our Solution
-VPN Analyser provides a **zero-decryption, metadata-only intelligence framework**. It evaluates handshake negotiation attributes, cipher suites, Diffie-Hellman groups, key exchange lifetimes, inter-packet timing intervals, and encapsulated packet size distributions to detect protocol downgrade attacks, weak cryptography, identity leakages, and anomalies in **sub-millisecond latency**.
+Aviceda provides a **zero-decryption, metadata-only intelligence framework**. It evaluates handshake negotiation attributes, cipher suites, Diffie-Hellman groups, key exchange lifetimes, inter-packet timing intervals, and encapsulated packet size distributions to detect protocol downgrade attacks, weak cryptography, identity leakages, and anomalies in **sub-millisecond latency**.
 
 ```
                 ┌─────────────────────────────────────────────────────────────┐
@@ -267,7 +269,7 @@ Rule violations and behavioral anomalies are dynamically correlated to the **MIT
 
 ## 📊 Automated Forensic Reporting
 
-VPN Analyser replaces manual SOC reporting by generating auditor-ready documents in milliseconds:
+Aviceda replaces manual SOC reporting by generating auditor-ready documents in milliseconds:
 1. **Executive Summary Brief (`/report/{session_id}/pdf`)**: 1–2 page CISO overview with risk dials, key compliance findings, and prioritized remediation actions.
 2. **Deep Technical Assessment (`/report/{session_id}/technical/pdf`)**: Complete forensic breakdown detailing packet byte layouts, individual rule hits, cryptographic proposals, and ONNX probability distributions.
 3. **Global Batch Assessment (`/report/batch/pdf`)**: Network-wide posture report aggregating multi-session statistics and trend analysis.
@@ -438,7 +440,7 @@ npm run dev
 
 ## 🧪 Simulation Lab & Threat Injection
 
-VPN Analyser includes an automated strongSwan network namespace lab to simulate real-world VPN topologies and cyberattacks.
+Aviceda includes an automated strongSwan network namespace lab to simulate real-world VPN topologies and cyberattacks.
 
 ```
        ┌────────────────────────┐                   ┌────────────────────────┐
@@ -536,4 +538,4 @@ For rapid offline evaluation without setting up network interfaces, use the incl
 
 This project is submitted for the **Smart India Hackathon (SIH) 2026** under Problem Statement **SIH26160**, in partnership with the **National Technical Research Organisation (NTRO)**.
 
-Developed by **Team Cyberoot**. All rights reserved.
+Developed by **Cipheroot**

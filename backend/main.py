@@ -91,7 +91,7 @@ async def lifespan(_: FastAPI):
         await db.close_db()
 
 
-app = FastAPI(title="VPN Analyser Backend", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Aviceda Intelligence Backend", lifespan=lifespan, docs_url=None, redoc_url=None)
 
 app.add_middleware(
     CORSMiddleware,

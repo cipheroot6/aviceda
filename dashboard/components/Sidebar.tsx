@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { 
   ShieldAlert, 
@@ -69,9 +70,16 @@ export function Sidebar() {
   return (
     <div className="flex h-full w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-4 py-6 overflow-y-auto">
       <div className="flex items-center gap-3 px-2 mb-8">
-        <ShieldAlert className="h-8 w-8 text-primary" />
+        <Image 
+          src="/logo-square.png" 
+          alt="Aviceda Logo" 
+          width={32} 
+          height={32} 
+          className="h-8 w-8 object-contain"
+          priority
+        />
         <span className="text-xl font-bold tracking-tight text-sidebar-foreground">
-          VPN Analyzer
+          Aviceda
         </span>
       </div>
       

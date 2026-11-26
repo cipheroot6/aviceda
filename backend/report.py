@@ -6,16 +6,19 @@ from logger import setup_logger
 logger = setup_logger(__name__)
 
 import io
+import os
 from typing import Any, List, Union
 from datetime import datetime
 
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, Image as RLImage
 from reportlab.lib import colors
 from jinja2 import Environment, select_autoescape
 
 from rules import threat_matrix
+
+LOGO_BADGE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "public", "logo-badge.png")
 
 def _get_styles():
     styles = getSampleStyleSheet()
@@ -149,7 +152,11 @@ def generate_technical_pdf(session: dict[str, Any]) -> bytes:
     styles = _get_styles()
     story = []
 
-    story.append(Paragraph("VPN Analyzer", styles['CoverTitle']))
+    if os.path.exists(LOGO_BADGE_PATH):
+        story.append(RLImage(LOGO_BADGE_PATH, width=48, height=48))
+        story.append(Spacer(1, 10))
+
+    story.append(Paragraph("Aviceda", styles['CoverTitle']))
     story.append(Paragraph("Deep Technical Assessment Report", styles['CoverSub']))
     story.append(Paragraph(f"Generated: {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')} UTC", styles['NormalText']))
     story.append(Spacer(1, 20))
@@ -165,8 +172,11 @@ def generate_batch_pdf(sessions: list[dict[str, Any]]) -> bytes:
     styles = _get_styles()
     story = []
 
-    story.append(Spacer(1, 60))
-    story.append(Paragraph("VPN Analyzer", styles['CoverTitle']))
+    story.append(Spacer(1, 40))
+    if os.path.exists(LOGO_BADGE_PATH):
+        story.append(RLImage(LOGO_BADGE_PATH, width=64, height=64))
+        story.append(Spacer(1, 15))
+    story.append(Paragraph("Aviceda", styles['CoverTitle']))
     story.append(Paragraph("Global Batch Assessment Report", styles['CoverSub']))
     story.append(Paragraph(f"Targets Assessed: {len(sessions)}", styles['CoverSub']))
     story.append(Paragraph(f"Generated: {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')} UTC", styles['NormalText']))
@@ -186,7 +196,11 @@ def generate_executive_pdf(session: dict[str, Any]) -> bytes:
     styles = _get_styles()
     story = []
 
-    story.append(Paragraph("VPN Analyzer", styles['CoverTitle']))
+    if os.path.exists(LOGO_BADGE_PATH):
+        story.append(RLImage(LOGO_BADGE_PATH, width=48, height=48))
+        story.append(Spacer(1, 10))
+
+    story.append(Paragraph("Aviceda", styles['CoverTitle']))
     story.append(Paragraph("Executive Summary Report", styles['CoverSub']))
     
     story.append(Paragraph("Assessment Overview", styles['SectionHeader']))
@@ -227,7 +241,7 @@ def generate_html_report(session: dict[str, Any]) -> str:
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>VPN Analyzer - {{ session.session_id }}</title>
+        <title>Aviceda - {{ session.session_id }}</title>
         <style>
             :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --border: #334155; --primary: #3b82f6; --danger: #ef4444; --warn: #f59e0b; --safe: #22c55e; }
             body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background-color: var(--bg); color: var(--text); margin: 0; padding: 40px; line-height: 1.5; }

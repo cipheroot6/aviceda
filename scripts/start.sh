@@ -30,7 +30,7 @@ clear_leftovers() {
 
 echo "[+] Building vpn_parser (maturin develop --release)..."
 clear_leftovers
-(cd vpn_parser && source ../.venv/bin/activate && maturin develop --release)
+(cd vpn_parser && export VIRTUAL_ENV="$ROOT/.venv" && source "$ROOT/.venv/bin/activate" && maturin develop --release)
 clear_leftovers
 
 # 2. Start backend + dashboard in the background
