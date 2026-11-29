@@ -26,7 +26,7 @@ jobs:
           pip install maturin
       - name: Build and install Rust PyO3 extension
         run: |
-          cd vpn_parser && maturin build --release --out ../dist
+          maturin build --manifest-path vpn_parser/Cargo.toml --release --out dist
           pip install --force-reinstall dist/*.whl
       - name: Run Backend, Rules, ML & E2E PCAP Tests
         run: python -m unittest discover -s backend/tests -p "test_*.py" -v

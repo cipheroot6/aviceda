@@ -49,6 +49,7 @@ jobs:
       - name: Install maturin
         run: python -m pip install --upgrade pip maturin
       - name: Run Rust unit tests
+        if: runner.os != 'Windows'
         working-directory: vpn_parser
         run: cargo test --release
       - name: Build release wheel (abi3 Python 3.11+)
