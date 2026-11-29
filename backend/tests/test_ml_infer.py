@@ -13,7 +13,7 @@ if str(BACKEND_DIR) not in sys.path:
 from ml.features_a import extract_ike_features
 from ml.features_b import extract_esp_features
 from ml.features_c import extract_cipher_features
-from ml.infer import TRAFFIC_CLASSES, infer_a, infer_b, infer_c
+from ml.infer import TRAFFIC_CLASSES, _load_session, infer_a, infer_b, infer_c
 
 
 def _sample_session() -> dict:
@@ -83,6 +83,13 @@ class TestMLInference(unittest.TestCase):
         self.assertIn("likely_cipher_mode", res)
         self.assertIn("likely_key_length_class", res)
         self.assertIn("confidence", res)
+
+    def test_load_session_graceful_fallback_on_corrupt_or_incomplete_onnx(self) -> None:
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".onnx") as tmp:
+            tmp.write(b"not-a-valid-onnx-or-missing-external-data")
+            tmp.flush()
+            self.assertIsNone(_load_session(Path(tmp.name)))
 
 
 if __name__ == "__main__":

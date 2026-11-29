@@ -44,7 +44,11 @@ def _load_session(path: Path) -> Any | None:
     """Return an onnxruntime InferenceSession, or None if unavailable."""
     if ort is None or not path.exists():
         return None
-    return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    try:
+        return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    except Exception as exc:
+        logger.warning(f"Failed to load ONNX model {path.name}; falling back to heuristic: {exc}")
+        return None
 
 
 def infer_a(session: dict[str, Any]) -> dict[str, Any]:
