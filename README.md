@@ -537,5 +537,3 @@ For rapid offline evaluation without setting up network interfaces, use the incl
 ## 📜 License & Evaluation Disclaimer
 
 This project is submitted for the **Smart India Hackathon (SIH) 2026** under Problem Statement **SIH26160**, in partnership with the **National Technical Research Organisation (NTRO)**.
-
-Developed by **Cipheroot**

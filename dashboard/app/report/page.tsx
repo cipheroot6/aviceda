@@ -8,8 +8,16 @@ import { Badge } from "@/components/ui/badge";
 import { API_BASE } from "@/lib/api";
 import { useToast } from "@/components/ui/toast-context";
 
+interface ReportSession {
+  session_id: string;
+  src_ip: string;
+  dst_ip: string;
+  timestamp: string;
+  risk_score: number;
+}
+
 export default function ReportsPage() {
-  const [sessions, setSessions] = useState<Record<string, unknown>[]>([]);
+  const [sessions, setSessions] = useState<ReportSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [batchLoading, setBatchLoading] = useState(false);
   const { toast } = useToast();

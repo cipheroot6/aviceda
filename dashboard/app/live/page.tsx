@@ -20,8 +20,8 @@ interface Alert {
 }
 
 export default function Home() {
-  const [liveSessions, setLiveSessions] = useState<Session[]>([...liveSessionsStore]);
-  const [liveAlerts, setLiveAlerts] = useState<Alert[]>([...liveAlertsStore]);
+  const [liveSessions, setLiveSessions] = useState<Session[]>(() => [...liveSessionsStore] as unknown as Session[]);
+  const [liveAlerts, setLiveAlerts] = useState<Alert[]>(() => [...liveAlertsStore] as unknown as Alert[]);
   
   const [snapshotSessions, setSnapshotSessions] = useState<Session[]>([]);
   const [snapshotAlerts, setSnapshotAlerts] = useState<Alert[]>([]);

@@ -120,7 +120,7 @@ export default function MetadataPage() {
             item.exposure?.leaks?.forEach((leak) => {
               const event: ExposureEvent = {
                 rule_id: "R19", 
-                severity: leak.severity || "INFO",
+                severity: (leak.severity || "INFO") as ExposureEvent["severity"],
                 description: leak.type,
                 evidence: leak.details,
                 session_id: sid,

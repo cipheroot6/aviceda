@@ -21,7 +21,13 @@ setup-ns:
 
 test:
 	cd vpn_parser && cargo test
+	@if [ -x .venv/bin/python ]; then \
+		.venv/bin/python -m unittest discover -s backend/tests -p "test_*.py" -v; \
+	else \
+		python3 -m unittest discover -s backend/tests -p "test_*.py" -v; \
+	fi
+	cd dashboard && npm test
 
 lint:
 	cd vpn_parser && cargo clippy
-	cd dashboard && npx next lint
+	cd dashboard && npm run lint && npx tsc --noEmit

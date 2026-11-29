@@ -65,12 +65,12 @@ def _build_session_details(session: dict[str, Any], styles, story):
     story.append(Paragraph("AI & Machine Learning Telemetry", styles['SectionHeader']))
     ml_data = [
         ["Telemetry Vector", "Analysis Output"],
-        ["IKE Anomaly (Model A)", f"{session.get('ike_anomaly_score', 0.0):.2f} / 1.0 (1D-CNN)"],
-        ["ESP Heuristics (Model B)", f"Penalty: {session.get('esp_penalty', 0.0):.2f} (XGBoost)"],
+        ["IKE Anomaly (Model A)", f"{(session.get('ike_anomaly_score') if session.get('ike_anomaly_score') is not None else 0.0):.2f} / 1.0 (1D-CNN)"],
+        ["ESP Heuristics (Model B)", f"Penalty: {(session.get('esp_penalty') if session.get('esp_penalty') is not None else 0.0):.2f} (XGBoost)"],
         ["Cipher Inference (Model C)", "Extracted from Flow Telemetry"],
-        ["AI Confidence Score", f"{session.get('ai_confidence', 0.5):.2f} / 1.0"],
+        ["AI Confidence Score", f"{(session.get('ai_confidence') if session.get('ai_confidence') is not None else 0.5):.2f} / 1.0"],
         ["Retransmission Count", str(session.get("retransmit_count", 0))],
-        ["Proposals Count", str(len(session.get("proposals", [])))],
+        ["Proposals Count", str(len(session.get("proposals") or []))],
     ]
     ml_t = Table(ml_data, colWidths=[200, 300])
     ml_t.setStyle(TableStyle([
