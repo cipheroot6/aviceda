@@ -19,6 +19,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+      - name: Install libpcap-dev
+        working-directory: .
+        run: sudo apt-get update && sudo apt-get install -y libpcap-dev
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
